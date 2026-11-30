@@ -1,6 +1,6 @@
 # Beacon Privacy Policy
 
-Effective date: September 7, 2026
+Effective date: November 30, 2026
 
 This policy explains how Beacon, the Beacon hosted telemetry platform, and
 ModStats.io collect and use information. It covers:
@@ -489,6 +489,12 @@ accepts optional website analytics. The choice is stored in the browser as
 accepted or declined and is versioned by this policy date. Likely-US visitors may
 continue to receive the current immediate website analytics behavior.
 
+Public ModStats.io pages may also load Cloudflare Web Analytics. It measures page
+views and page performance using the page address, referrer, and device/browser
+details. It does not run on the signed-in portal or other Beacon hosts, and it
+does not run for visitors identified as being in the EU, EEA, UK, or an unknown
+region.
+
 ## Legal Bases And Reasons For Processing
 
 Where GDPR-style legal bases are relevant, the hosted platform operated by Apex
@@ -561,7 +567,8 @@ Access depends on the surface:
   abuse, or respond to valid legal process.
 
 Known third-party processors or subprocessors include Google / Google Tag
-Manager, Discord, GitHub, Stripe, and hosting/database/infrastructure providers.
+Manager, Cloudflare, Discord, GitHub, Stripe, and
+hosting/database/infrastructure providers.
 Any hosting or database provider not discoverable from code or deployment
 configuration should be confirmed before production launch.
 
