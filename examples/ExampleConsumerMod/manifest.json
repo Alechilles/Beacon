@@ -13,7 +13,7 @@
   ],
   "Website": "",
   "Main": "com.example.consumer.ExampleConsumerMod",
-  "ServerVersion": "2026.03.26-89796e57b",
+  "ServerVersion": ">=0.7.0 <0.9.0 || >=0.8.0-pre.1 <0.8.0",
   "Dependencies": {
     "Alechilles:Beacon": ">=2.0.0"
   },
