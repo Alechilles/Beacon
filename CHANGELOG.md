@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.1.0 - Update 8 Support - 2026-12-07
 
 - Added Hytale Update 8 (0.8) support: one build runs on 0.7.x and 0.8.x, including the 0.8 pre-releases. Telemetry no longer fails to start on 0.8 with `NoSuchFieldError: SCHEDULED_EXECUTOR`.
 - Dropped support for Hytale Update 5 and Update 6 (0.5.x and 0.6.x).
