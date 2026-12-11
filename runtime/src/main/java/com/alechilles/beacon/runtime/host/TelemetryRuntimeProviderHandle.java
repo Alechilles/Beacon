@@ -45,7 +45,6 @@ import com.alechilles.beacon.runtime.stats.TelemetryPlayerCounter;
 import com.hypixel.hytale.component.Ref;
 import com.hypixel.hytale.component.Store;
 import com.hypixel.hytale.logger.HytaleLogger;
-import com.hypixel.hytale.server.core.HytaleServer;
 import com.hypixel.hytale.server.core.event.events.player.PlayerReadyEvent;
 import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.world.events.RemoveWorldEvent;
@@ -107,7 +106,7 @@ final class TelemetryRuntimeProviderHandle implements TelemetryRuntimeHostHandle
                 discovery,
                 client,
                 logger,
-                HytaleServer.SCHEDULED_EXECUTOR,
+                TelemetryRuntimeScheduler.shared(),
                 playerCounter::snapshotAndResetInterval
         );
         return new TelemetryRuntimeProviderHandle(

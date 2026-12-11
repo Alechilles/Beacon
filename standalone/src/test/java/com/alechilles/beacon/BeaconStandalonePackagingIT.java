@@ -76,8 +76,8 @@ class BeaconStandalonePackagingIT {
                 .getCodeSource()
                 .getLocation()
                 .toURI());
-        Path mavenJar = testClasses.getParent().resolve("Beacon v" + version + ".jar");
-        Path gradleJar = testClasses.resolve("../../..").normalize().resolve("libs/Beacon v" + version + ".jar");
+        Path mavenJar = testClasses.getParent().resolve("Beacon-v" + version + ".jar");
+        Path gradleJar = testClasses.resolve("../../..").normalize().resolve("libs/Beacon-v" + version + ".jar");
         return Files.isRegularFile(mavenJar) ? mavenJar : gradleJar;
     }
 
