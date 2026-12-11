@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Reduced the embeddable runtime from 707 KB to 599 KB, so mods that bundle Beacon ship a smaller download. Classes now carry line numbers only, the logo texture is 448x156 instead of 800x278, and code that no shipped path used is gone. Telemetry behavior, the descriptor format and the public API are unchanged.
+
 ## 2.1.0 - Update 8 Support - 2026-12-07
 
 - Added Hytale Update 8 (0.8) support: one build runs on 0.7.x and 0.8.x, including the 0.8 pre-releases. Telemetry no longer fails to start on 0.8 with `NoSuchFieldError: SCHEDULED_EXECUTOR`.
