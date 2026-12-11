@@ -11,11 +11,9 @@ import com.alechilles.beacon.consent.TelemetryConsentCoordinator;
 import com.alechilles.beacon.consent.TelemetryConsentStateStore;
 import com.alechilles.beacon.coordinator.TelemetryCoordinatorBridge;
 import com.alechilles.beacon.coordinator.TelemetryCoordinatorRegistry;
-import com.alechilles.beacon.coordinator.TelemetryCoordinatorService;
 import com.alechilles.beacon.diagnostic.TelemetryDiagnosticBundleBridge;
 import com.alechilles.beacon.coordinator.TelemetryProjectContributionBridge;
 import com.alechilles.beacon.coordinator.TelemetryProjectContributionRegistry;
-import com.alechilles.beacon.coordinator.TelemetryRuntimeCandidate;
 import com.alechilles.beacon.coordinator.TelemetryServerVerificationResult;
 import com.alechilles.beacon.core.TelemetryCoreEngine;
 import com.alechilles.beacon.crash.CrashReportClient;
@@ -57,7 +55,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 
@@ -70,9 +67,6 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
     private final TelemetryDataPaths dataPaths;
     private final TelemetryProjectOverrideStore overrideStore;
     private final TelemetryRuntimeSettings settings;
-    private final TelemetryCoreEngine engine;
-    private final EmbeddedTelemetryStatsHeartbeat statsHeartbeat;
-    private final EmbeddedCoordinatorBridge coordinatorBridge;
     private final TelemetryRuntimeHostHandle hostHandle;
     private final HytaleLogger logger;
     private final String disabledReason;
@@ -87,57 +81,6 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
 
     private static final int MAX_BUFFERED_CONTRIBUTION_OPERATIONS = 64;
 
-    EmbeddedTelemetryService(@Nonnull TelemetryRuntimeSettings settings,
-                             @Nonnull TelemetryDataPaths dataPaths,
-                             @Nonnull TelemetryProjectRegistration project,
-                             @Nonnull List<CrashReportEnvelope.LoadedModMetadata> loadedMods,
-                             @Nonnull CrashReportClient client,
-                             @Nullable HytaleLogger logger,
-                             @Nullable ScheduledExecutorService executor) {
-        this(settings, dataPaths, project, loadedMods, client, logger, executor, new EmbeddedTelemetryPlayerCounter());
-    }
-
-    EmbeddedTelemetryService(@Nonnull TelemetryRuntimeSettings settings,
-                             @Nonnull TelemetryDataPaths dataPaths,
-                             @Nonnull TelemetryProjectRegistration project,
-                             @Nonnull List<CrashReportEnvelope.LoadedModMetadata> loadedMods,
-                             @Nonnull CrashReportClient client,
-                             @Nullable HytaleLogger logger,
-                             @Nullable ScheduledExecutorService executor,
-                             @Nonnull EmbeddedTelemetryPlayerCounter playerCounter) {
-        this(settings, dataPaths, project, loadedMods, client, logger, executor, playerCounter, null, null);
-    }
-
-    EmbeddedTelemetryService(@Nonnull TelemetryRuntimeSettings settings,
-                             @Nonnull TelemetryDataPaths dataPaths,
-                             @Nonnull TelemetryProjectRegistration project,
-                             @Nonnull List<CrashReportEnvelope.LoadedModMetadata> loadedMods,
-                             @Nonnull CrashReportClient client,
-                             @Nullable HytaleLogger logger,
-                             @Nullable ScheduledExecutorService executor,
-                             @Nonnull EmbeddedTelemetryPlayerCounter playerCounter,
-                             @Nullable TelemetryRuntimeCandidate candidate,
-                             @Nullable TelemetryCoordinatorService coordinatorService) {
-        this.project = project;
-        this.dataPaths = dataPaths;
-        this.overrideStore = new TelemetryProjectOverrideStore(logger);
-        this.consentStateStore = new TelemetryConsentStateStore(logger);
-        this.settings = settings;
-        this.engine = coordinatorService == null
-                ? new TelemetryCoreEngine(settings, dataPaths, List.of(project), loadedMods, client, logger, executor)
-                : null;
-        this.statsHeartbeat = engine == null
-                ? null
-                : new EmbeddedTelemetryStatsHeartbeat(project.projectId(), engine, playerCounter, executor, logger);
-        this.coordinatorBridge = candidate == null || coordinatorService == null
-                ? null
-                : new EmbeddedCoordinatorBridge(candidate, coordinatorService);
-        this.hostHandle = null;
-        this.logger = logger;
-        this.disabledReason = null;
-        this.consentProjects = coordinatorService == null ? List.of(project) : consentProjects(coordinatorService);
-    }
-
     private EmbeddedTelemetryService(@Nonnull String projectId,
                                      @Nonnull String displayName,
                                      @Nullable HytaleLogger logger,
@@ -146,9 +89,6 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
         this.dataPaths = null;
         this.overrideStore = null;
         this.settings = null;
-        this.engine = null;
-        this.statsHeartbeat = null;
-        this.coordinatorBridge = null;
         this.hostHandle = null;
         this.logger = logger;
         this.disabledReason = disabledReason;
@@ -169,9 +109,6 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
         this.overrideStore = new TelemetryProjectOverrideStore(logger);
         this.consentStateStore = new TelemetryConsentStateStore(logger);
         this.settings = settings;
-        this.engine = null;
-        this.statsHeartbeat = null;
-        this.coordinatorBridge = null;
         this.hostHandle = hostHandle;
         this.logger = logger;
         this.disabledReason = null;
@@ -267,10 +204,7 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
         if (hostProject != null) {
             return hostProject.isEnabled();
         }
-        if (coordinatorBridge != null) {
-            return coordinatorBridge.service.isProjectEnabled(project.projectId());
-        }
-        return engine != null && engine.isProjectEnabled(project.projectId());
+        return false;
     }
 
     @Nullable
@@ -298,10 +232,9 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
         if (hostHandle != null) {
             return hostHandle.ownsActiveCoordinator();
         }
-        TelemetryCoordinatorBridge active = TelemetryCoordinatorRegistry.activeBridge();
-        return active != null
-                && coordinatorBridge != null
-                && active.providerId().equals(coordinatorBridge.providerId());
+        // Kept for its side effect: activeBridge() can activate and reconcile the winning coordinator.
+        TelemetryCoordinatorRegistry.activeBridge();
+        return false;
     }
 
     @Nonnull
@@ -354,21 +287,9 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
             }
             return active.isProjectEnabled(projectId);
         }
-        if (active != null) {
-            TelemetryProjectRegistration consentProject = findConsentProject(projectId);
-            boolean runtimeProject = coordinatorBridge != null
-                    && coordinatorBridge.service.findProject(projectId) != null;
-            if (consentProject != null && !runtimeProject) {
-                return consentProject.isEnabled();
-            }
-            return active.isProjectEnabled(projectId);
-        }
         TelemetryProjectHandle hostProject = hostProjectHandle(projectId);
         if (hostProject != null) {
             return hostProject.isEnabled();
-        }
-        if (coordinatorBridge != null) {
-            return coordinatorBridge.service.isProjectEnabled(projectId);
         }
         return project != null
                 && project.projectId().equalsIgnoreCase(projectId.trim())
@@ -393,12 +314,6 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
                     ? 0
                     : TelemetryConsentBridgePayload.projectDiagnosticsFromSummary(activeDiagnostics).pendingReports();
         }
-        if (coordinatorBridge != null) {
-            return coordinatorBridge.service.pendingReports(projectId);
-        }
-        if (engine != null) {
-            return engine.pendingReports(projectId);
-        }
         return 0;
     }
 
@@ -416,12 +331,6 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
                 return "<unavailable>";
             }
             return TelemetryConsentBridgePayload.diagnosticsFromSummary(activeDiagnostics).lastFlushResult();
-        }
-        if (coordinatorBridge != null) {
-            return coordinatorBridge.service.lastFlushResult();
-        }
-        if (engine != null) {
-            return engine.lastFlushResult();
         }
         return disabledReason == null ? "<unavailable>" : disabledReason;
     }
@@ -454,42 +363,7 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
                 return activeResult;
             }
         }
-        if (coordinatorBridge != null) {
-            return coordinatorBridge.service.requestServerVerification(claimToken);
-        }
-        if (engine == null || project == null) {
-            return TelemetryServerVerificationResult.unavailable(disabledReason == null ? "runtime_unavailable" : disabledReason);
-        }
-        if (claimToken != null && !engine.saveServerClaimToken(claimToken)) {
-            return new TelemetryServerVerificationResult(
-                    TelemetryServerVerificationResult.Status.MISSING_CLAIM_TOKEN,
-                    0,
-                    new TelemetryCoreEngine.FlushSummary(0, 0, 0, "invalid_claim_token")
-            );
-        }
-        if (engine.serverClaimToken() == null) {
-            return new TelemetryServerVerificationResult(
-                    TelemetryServerVerificationResult.Status.MISSING_CLAIM_TOKEN,
-                    0,
-                    new TelemetryCoreEngine.FlushSummary(0, 0, 0, "missing_claim_token")
-            );
-        }
-        if (statsHeartbeat == null
-                || !engine.isStatsEnabled(project.projectId())
-                || !project.stats().allows(EmbeddedTelemetryStatsHeartbeat.EVENT_HEARTBEAT)) {
-            return new TelemetryServerVerificationResult(
-                    TelemetryServerVerificationResult.Status.NO_STATS_PROJECTS,
-                    0,
-                    new TelemetryCoreEngine.FlushSummary(0, 0, 0, "no_stats_projects")
-            );
-        }
-        statsHeartbeat.emitHeartbeatNow();
-        TelemetryCoreEngine.FlushSummary flushSummary = engine.flushPendingReportsNow("server-verification", project.projectId());
-        return new TelemetryServerVerificationResult(
-                TelemetryServerVerificationResult.Status.QUEUED,
-                1,
-                flushSummary
-        );
+        return TelemetryServerVerificationResult.unavailable(disabledReason == null ? "runtime_unavailable" : disabledReason);
     }
 
     public boolean commandFlush(@Nullable String projectId) {
@@ -509,9 +383,6 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
             }
             TelemetryProjectHandle hostProject = hostProjectHandle(projectId);
             return hostProject != null && hostProject.requestFlush();
-        }
-        if (coordinatorBridge != null) {
-            return coordinatorBridge.service.requestFlush(projectId);
         }
         return projectId == null ? requestFlush() : project != null
                 && project.projectId().equalsIgnoreCase(projectId.trim())
@@ -534,9 +405,6 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
         }
         if (hostHandle != null) {
             return hostHandle.captureTestReport(projectId, detail);
-        }
-        if (coordinatorBridge != null) {
-            return coordinatorBridge.service.captureTestReport(projectId, detail);
         }
         return project != null
                 && project.projectId().equalsIgnoreCase(projectId.trim())
@@ -569,16 +437,6 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
         if (!usesLocalCoordinator(active)) {
             return manualReportProjectsFromSummaries(active.manualReportProjectSummaries());
         }
-        if (coordinatorBridge != null) {
-            return coordinatorBridge.service.manualReportProjects().stream()
-                    .filter(project -> project.descriptor().reports().enabled())
-                    .toList();
-        }
-        if (engine != null) {
-            return engine.manualReportProjects().stream()
-                    .filter(project -> project.descriptor().reports().enabled())
-                    .toList();
-        }
         return project != null && project.descriptor().reports().enabled() ? List.of(project) : List.of();
     }
 
@@ -587,12 +445,6 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
         TelemetryCoordinatorBridge active = TelemetryCoordinatorRegistry.activeBridge();
         if (!usesLocalCoordinator(active)) {
             return projectFromSummary(active.findManualReportProjectSummary(projectId));
-        }
-        if (coordinatorBridge != null) {
-            return coordinatorBridge.service.findManualReportProject(projectId);
-        }
-        if (engine != null) {
-            return engine.findManualReportProject(projectId);
         }
         return project != null
                 && project.projectId().equalsIgnoreCase(projectId.trim())
@@ -608,9 +460,6 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
 
     @Nonnull
     public PlayerReportRuntimeContext currentPlayerReportRuntimeContext() {
-        if (coordinatorBridge != null) {
-            return new PlayerReportRuntimeContext(false, 0, null, coordinatorBridge.service.loadedMods());
-        }
         return PlayerReportRuntimeContext.UNKNOWN;
     }
 
@@ -660,17 +509,6 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
                     TelemetryDiagnosticBundleBridge.bundleToMap(bundle)
             ));
         }
-        if (coordinatorBridge != null) {
-            return TelemetryDiagnosticBundleBridge.resultFromMap(
-                    coordinatorBridge.service.submitDiagnosticBundle(
-                            projectId,
-                            TelemetryDiagnosticBundleBridge.bundleToMap(bundle)
-                    )
-            );
-        }
-        if (engine != null) {
-            return engine.submitDiagnosticBundle(projectId, bundle);
-        }
         return new TelemetryDiagnosticBundleResult(
                 TelemetryDiagnosticBundleResult.Status.DISABLED,
                 "embedded_telemetry_disabled"
@@ -702,16 +540,6 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
                     playerContextToMap(playerContext)
             ));
         }
-        if (coordinatorBridge != null) {
-            return manualReportResultFromMap(coordinatorBridge.service.submitManualReport(
-                    projectId,
-                    submissionToMap(submission),
-                    playerContextToMap(playerContext)
-            ));
-        }
-        if (engine != null) {
-            return engine.submitManualReport(projectId, submission, playerContext);
-        }
         return new ManualReportEnvelope.CreateResult(null, List.of("embedded_telemetry_disabled"));
     }
 
@@ -721,10 +549,7 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
         if (!usesLocalCoordinator(active)) {
             return active.manualReportReceiptStatus(reportId);
         }
-        if (coordinatorBridge != null) {
-            return coordinatorBridge.service.manualReportReceiptStatus(reportId);
-        }
-        return engine == null ? "unknown" : engine.manualReportReceiptStatus(reportId);
+        return "unknown";
     }
 
     @Nonnull
@@ -733,10 +558,7 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
         if (!usesLocalCoordinator(active)) {
             return TelemetryManualReportBridgePayload.envelopesFromSummaries(active.manualReportsForReview(maxReportsPerProject));
         }
-        if (coordinatorBridge != null) {
-            return coordinatorBridge.service.manualReportsForReview(maxReportsPerProject);
-        }
-        return engine == null ? List.of() : engine.manualReportsForReview(maxReportsPerProject);
+        return List.of();
     }
 
     public boolean approveManualReport(@Nonnull String reportId) {
@@ -744,10 +566,7 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
         if (!usesLocalCoordinator(active)) {
             return active.approveManualReport(reportId);
         }
-        if (coordinatorBridge != null) {
-            return coordinatorBridge.service.approveManualReport(reportId);
-        }
-        return engine != null && engine.approveManualReport(reportId);
+        return false;
     }
 
     public boolean rejectManualReport(@Nonnull String reportId) {
@@ -755,10 +574,7 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
         if (!usesLocalCoordinator(active)) {
             return active.rejectManualReport(reportId);
         }
-        if (coordinatorBridge != null) {
-            return coordinatorBridge.service.rejectManualReport(reportId);
-        }
-        return engine != null && engine.rejectManualReport(reportId);
+        return false;
     }
 
     @Nonnull
@@ -767,10 +583,7 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
         if (!usesLocalCoordinator(active)) {
             return active.submittedManualReportAuditLines(maxLines);
         }
-        if (coordinatorBridge != null) {
-            return coordinatorBridge.service.submittedManualReportAuditLines(maxLines);
-        }
-        return engine == null ? List.of() : engine.submittedManualReportAuditLines(maxLines);
+        return List.of();
     }
     @Nonnull
     @Override
@@ -926,25 +739,6 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
         if (!usesLocalCoordinator(active)) {
             return active.applyConsent(projectId, TelemetryConsentBridgePayload.snapshotSummary(snapshot));
         }
-        if (coordinatorBridge != null) {
-            boolean runtimeProject = coordinatorBridge.service.findProject(projectId) != null;
-            boolean applied = coordinatorBridge.service.setProjectEnabled(projectId, snapshot.projectEnabled());
-            if (!runtimeProject && !applied) {
-                return findConsentProject(projectId) != null;
-            }
-            if (!runtimeProject) {
-                return true;
-            }
-            applied &= coordinatorBridge.service.setCrashEnabled(projectId, snapshot.crashEnabled());
-            applied &= coordinatorBridge.service.setErrorEventsEnabled(projectId, snapshot.errorEnabled());
-            applied &= coordinatorBridge.service.setDiagnosticsEnabled(projectId, snapshot.diagnosticsEnabled());
-            applied &= coordinatorBridge.service.setLifecycleEventsEnabled(projectId, snapshot.lifecycleEnabled());
-            applied &= coordinatorBridge.service.setPerformanceEnabled(projectId, snapshot.performanceEnabled());
-            applied &= coordinatorBridge.service.setUsageEnabled(projectId, snapshot.usageEnabled());
-            applied &= coordinatorBridge.service.setStatsEnabled(projectId, snapshot.statsEnabled());
-            applied &= coordinatorBridge.service.setBreadcrumbsEnabled(projectId, snapshot.breadcrumbsEnabled());
-            return applied;
-        }
         if (hostHandle != null) {
             TelemetryProjectHandle runtimeProject = hostProjectHandle(projectId);
             boolean applied = hostHandle.applyConsent(projectId, snapshot);
@@ -953,31 +747,7 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
             }
             return runtimeProject == null || applied;
         }
-        if (engine != null && this.project != null && this.project.projectId().equalsIgnoreCase(projectId)) {
-            engine.setProjectEnabled(projectId, snapshot.projectEnabled());
-            engine.setCrashEnabled(projectId, snapshot.crashEnabled());
-            engine.setErrorEventsEnabled(projectId, snapshot.errorEnabled());
-            engine.setDiagnosticsEnabled(projectId, snapshot.diagnosticsEnabled());
-            engine.setLifecycleEventsEnabled(projectId, snapshot.lifecycleEnabled());
-            engine.setPerformanceEnabled(projectId, snapshot.performanceEnabled());
-            engine.setUsageEnabled(projectId, snapshot.usageEnabled());
-            engine.setStatsEnabled(projectId, snapshot.statsEnabled());
-            engine.setBreadcrumbsEnabled(projectId, snapshot.breadcrumbsEnabled());
-            return true;
-        }
         return false;
-    }
-
-    @Nonnull
-    private static List<TelemetryProjectRegistration> consentProjects(@Nonnull TelemetryCoordinatorService coordinatorService) {
-        LinkedHashMap<String, TelemetryProjectRegistration> projects = new LinkedHashMap<>();
-        for (TelemetryProjectRegistration project : coordinatorService.projects()) {
-            projects.put(project.projectId().toLowerCase(Locale.ROOT), project);
-        }
-        for (TelemetryProjectRegistration project : coordinatorService.manualReportProjects()) {
-            projects.putIfAbsent(project.projectId().toLowerCase(Locale.ROOT), project);
-        }
-        return List.copyOf(projects.values());
     }
 
     @Override
@@ -1023,13 +793,6 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
         if (hostHandle != null) {
             return hostHandle.setProjectEnabled(project.projectId(), enabled);
         }
-        if (coordinatorBridge != null) {
-            return coordinatorBridge.service.setProjectEnabled(project.projectId(), enabled);
-        }
-        if (engine != null) {
-            engine.setProjectEnabled(project.projectId(), enabled);
-            return true;
-        }
         return false;
     }
 
@@ -1040,13 +803,6 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
         }
         if (hostHandle != null) {
             return hostHandle.setBreadcrumbsEnabled(project.projectId(), enabled);
-        }
-        if (coordinatorBridge != null) {
-            return coordinatorBridge.service.setBreadcrumbsEnabled(project.projectId(), enabled);
-        }
-        if (engine != null) {
-            engine.setBreadcrumbsEnabled(project.projectId(), enabled);
-            return true;
         }
         return false;
     }
@@ -1068,15 +824,6 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
         }
         if (hostHandle != null) {
             hostHandle.start();
-            return;
-        }
-        if (coordinatorBridge != null) {
-            TelemetryCoordinatorRegistry.register(coordinatorBridge);
-        } else if (engine != null) {
-            engine.start();
-            if (statsHeartbeat != null) {
-                statsHeartbeat.start();
-            }
         }
     }
 
@@ -1100,15 +847,6 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
         }
         if (hostHandle != null) {
             hostHandle.shutdown();
-            return;
-        }
-        if (coordinatorBridge != null) {
-            TelemetryCoordinatorRegistry.unregister(coordinatorBridge.providerId());
-        } else if (engine != null) {
-            if (statsHeartbeat != null) {
-                statsHeartbeat.shutdown();
-            }
-            engine.shutdown();
         }
     }
 
@@ -1145,15 +883,10 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
         TelemetryProjectHandle hostProject = hostProjectHandle();
         if (hostProject != null) {
             hostProject.recordBreadcrumb(normalized);
-        } else if (engine != null) {
-            engine.recordBreadcrumb(project.projectId(), normalized);
         }
     }
 
     public void clearBreadcrumbs() {
-        if (engine != null) {
-            engine.clearBreadcrumbs(project.projectId());
-        }
     }
 
     @Override
@@ -1170,8 +903,6 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
         TelemetryProjectHandle hostProject = hostProjectHandle();
         if (hostProject != null) {
             hostProject.captureSetupFailure(throwable);
-        } else if (engine != null) {
-            engine.captureSetupFailure(project.projectId(), throwable);
         }
     }
 
@@ -1189,8 +920,6 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
         TelemetryProjectHandle hostProject = hostProjectHandle();
         if (hostProject != null) {
             hostProject.captureStartFailure(throwable);
-        } else if (engine != null) {
-            engine.captureStartFailure(project.projectId(), throwable);
         }
     }
 
@@ -1211,8 +940,6 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
         TelemetryProjectHandle hostProject = hostProjectHandle();
         if (hostProject != null) {
             hostProject.recordError(eventName, throwable, detail);
-        } else if (engine != null) {
-            engine.recordError(project.projectId(), eventName, throwable, detail);
         }
     }
 
@@ -1233,8 +960,6 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
         TelemetryProjectHandle hostProject = hostProjectHandle();
         if (hostProject != null) {
             hostProject.recordErrorWithContext(eventName, throwable, context);
-        } else if (engine != null) {
-            engine.recordErrorWithContext(project.projectId(), eventName, throwable, context);
         }
     }
 
@@ -1257,8 +982,6 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
         TelemetryProjectHandle hostProject = hostProjectHandle();
         if (hostProject != null) {
             hostProject.recordLifecycle(eventName, durationMs, success, detail);
-        } else if (engine != null) {
-            engine.recordLifecycle(project.projectId(), eventName, durationMs, success, detail);
         }
     }
 
@@ -1281,8 +1004,6 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
         TelemetryProjectHandle hostProject = hostProjectHandle();
         if (hostProject != null) {
             hostProject.recordLifecycleWithContext(eventName, durationMs, success, context);
-        } else if (engine != null) {
-            engine.recordLifecycleWithContext(project.projectId(), eventName, durationMs, success, context);
         }
     }
 
@@ -1307,8 +1028,6 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
         TelemetryProjectHandle hostProject = hostProjectHandle();
         if (hostProject != null) {
             hostProject.recordPerformance(eventName, durationMs, metricValue, detail);
-        } else if (engine != null) {
-            engine.recordPerformance(project.projectId(), eventName, durationMs, metricValue, detail);
         }
     }
 
@@ -1333,8 +1052,6 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
         TelemetryProjectHandle hostProject = hostProjectHandle();
         if (hostProject != null) {
             hostProject.recordPerformanceWithContext(eventName, durationMs, metricValue, context);
-        } else if (engine != null) {
-            engine.recordPerformanceWithContext(project.projectId(), eventName, durationMs, metricValue, context);
         }
     }
 
@@ -1355,8 +1072,6 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
         TelemetryProjectHandle hostProject = hostProjectHandle();
         if (hostProject != null) {
             hostProject.recordUsage(eventName, detail);
-        } else if (engine != null) {
-            engine.recordUsage(project.projectId(), eventName, detail);
         }
     }
 
@@ -1377,8 +1092,6 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
         TelemetryProjectHandle hostProject = hostProjectHandle();
         if (hostProject != null) {
             hostProject.recordUsageWithContext(eventName, context);
-        } else if (engine != null) {
-            engine.recordUsageWithContext(project.projectId(), eventName, context);
         }
     }
 
@@ -1399,8 +1112,6 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
         TelemetryProjectHandle hostProject = hostProjectHandle();
         if (hostProject != null) {
             hostProject.recordStats(eventName, detail);
-        } else if (engine != null) {
-            engine.recordStats(project.projectId(), eventName, detail);
         }
     }
 
@@ -1421,15 +1132,10 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
         TelemetryProjectHandle hostProject = hostProjectHandle();
         if (hostProject != null) {
             hostProject.recordStatsWithContext(eventName, context);
-        } else if (engine != null) {
-            engine.recordStatsWithContext(project.projectId(), eventName, context);
         }
     }
 
     void emitStatsHeartbeatNow() {
-        if (statsHeartbeat != null) {
-            statsHeartbeat.emitHeartbeatNow();
-        }
     }
 
     @Override
@@ -1456,8 +1162,6 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
                     removalReason.name(),
                     world.getPossibleFailureCause() == null ? null : world.getPossibleFailureCause().toString()
             );
-        } else if (engine != null) {
-            engine.captureExceptionalWorldRemoval(world, removalReason);
         }
     }
 
@@ -1473,7 +1177,7 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
         if (hostProject != null) {
             return hostProject.requestFlush();
         }
-        return engine != null && engine.triggerFlushAsync(project.projectId());
+        return false;
     }
 
     public boolean captureTestReport(@Nullable String detail) {
@@ -1491,7 +1195,7 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
         if (hostHandle != null) {
             return hostHandle.captureTestReport(project.projectId(), detail);
         }
-        return engine != null && engine.captureTestReport(project.projectId(), detail);
+        return false;
     }
 
     @Nonnull
@@ -1500,8 +1204,8 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
                 isEnabled(),
                 resolveEndpoint(),
                 pendingReports(),
-                coordinatorBridge != null ? coordinatorBridge.service.flushInProgress() : engine != null && engine.flushInProgress(),
-                coordinatorBridge != null ? coordinatorBridge.service.lastFlushResult() : engine == null ? disabledReason : engine.lastFlushResult()
+                false,
+                disabledReason
         );
     }
 
@@ -1527,11 +1231,11 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
         }
         TelemetryDataPaths consentPaths = consentDataPaths();
         return new TelemetryRuntimeDiagnostics(
-                !isDisabled() && (coordinatorBridge == null ? engine != null && engine.isEnabled() : coordinatorBridge.service.isEnabled()),
+                false,
                 consentProjects.size(),
                 loadedModCount(),
                 commandPendingReports(null),
-                coordinatorBridge != null ? coordinatorBridge.service.flushInProgress() : engine != null && engine.flushInProgress(),
+                false,
                 commandLastFlushResult(),
                 consentPaths == null || consentPaths.modsDirectory() == null ? null : consentPaths.modsDirectory().toString(),
                 List.of(),
@@ -1592,25 +1296,16 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
     }
 
     private int loadedModCount() {
-        if (coordinatorBridge != null) {
-            return coordinatorBridge.service.loadedMods().size();
-        }
         return project == null ? 0 : 1;
     }
 
     @Nullable
     private TelemetryRuntimeSettings consentSettings() {
-        if (coordinatorBridge != null) {
-            return coordinatorBridge.service.settings();
-        }
         return settings;
     }
 
     @Nullable
     private TelemetryDataPaths consentDataPaths() {
-        if (coordinatorBridge != null) {
-            return coordinatorBridge.service.dataPaths();
-        }
         return dataPaths;
     }
 
@@ -1619,20 +1314,12 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
         if (active != null) {
             return commandPendingReports(project.projectId());
         }
-        if (coordinatorBridge != null) {
-            return coordinatorBridge.service.pendingReports(project.projectId());
-        }
-        return engine == null ? 0 : engine.pendingReports(project.projectId());
+        return 0;
     }
 
     @Nonnull
     TelemetryCoreEngine.FlushSummary flushPendingReportsNow(@Nonnull String reason) {
-        if (coordinatorBridge != null) {
-            return coordinatorBridge.service.flushPendingReportsNow(reason, project.projectId());
-        }
-        return engine == null
-                ? new TelemetryCoreEngine.FlushSummary(0, 0, 0, disabledReason)
-                : engine.flushPendingReportsNow(reason, project.projectId());
+        return new TelemetryCoreEngine.FlushSummary(0, 0, 0, disabledReason);
     }
 
     @Nonnull
@@ -1650,30 +1337,14 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
     }
 
     private boolean commandCrashEnabled(@Nonnull TelemetryProjectRegistration project) {
-        if (coordinatorBridge != null && coordinatorBridge.service.findProject(project.projectId()) != null) {
-            return coordinatorBridge.service.isCrashEnabled(project.projectId());
-        }
-        return this.project != null && engine != null && this.project.projectId().equalsIgnoreCase(project.projectId())
-                ? engine.isCrashEnabled(project.projectId())
-                : project.isCrashTelemetryEnabled();
+        return project.isCrashTelemetryEnabled();
     }
 
     private boolean commandErrorEnabled(@Nonnull TelemetryProjectRegistration project) {
-        if (coordinatorBridge != null && coordinatorBridge.service.findProject(project.projectId()) != null) {
-            return coordinatorBridge.service.isErrorEventsEnabled(project.projectId());
-        }
-        return this.project != null && engine != null && this.project.projectId().equalsIgnoreCase(project.projectId())
-                ? engine.isErrorEventsEnabled(project.projectId())
-                : project.events().errors().enabled();
+        return project.events().errors().enabled();
     }
 
     private boolean commandDiagnosticsEnabled(@Nonnull TelemetryProjectRegistration project) {
-        if (coordinatorBridge != null && coordinatorBridge.service.findProject(project.projectId()) != null) {
-            return coordinatorBridge.service.isDiagnosticsEnabled(project.projectId());
-        }
-        if (this.project != null && engine != null && this.project.projectId().equalsIgnoreCase(project.projectId())) {
-            return engine.isDiagnosticsEnabled(project.projectId());
-        }
         if (hostHandle != null) {
             return hostHandle.isDiagnosticsEnabled(project.projectId());
         }
@@ -1681,48 +1352,23 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
     }
 
     private boolean commandLifecycleEnabled(@Nonnull TelemetryProjectRegistration project) {
-        if (coordinatorBridge != null && coordinatorBridge.service.findProject(project.projectId()) != null) {
-            return coordinatorBridge.service.isLifecycleEventsEnabled(project.projectId());
-        }
-        return this.project != null && engine != null && this.project.projectId().equalsIgnoreCase(project.projectId())
-                ? engine.isLifecycleEventsEnabled(project.projectId())
-                : project.events().lifecycle().enabled();
+        return project.events().lifecycle().enabled();
     }
 
     private boolean commandPerformanceEnabled(@Nonnull TelemetryProjectRegistration project) {
-        if (coordinatorBridge != null && coordinatorBridge.service.findProject(project.projectId()) != null) {
-            return coordinatorBridge.service.isPerformanceEnabled(project.projectId());
-        }
-        return this.project != null && engine != null && this.project.projectId().equalsIgnoreCase(project.projectId())
-                ? engine.isPerformanceEnabled(project.projectId())
-                : project.performance().enabled();
+        return project.performance().enabled();
     }
 
     private boolean commandUsageEnabled(@Nonnull TelemetryProjectRegistration project) {
-        if (coordinatorBridge != null && coordinatorBridge.service.findProject(project.projectId()) != null) {
-            return coordinatorBridge.service.isUsageEnabled(project.projectId());
-        }
-        return this.project != null && engine != null && this.project.projectId().equalsIgnoreCase(project.projectId())
-                ? engine.isUsageEnabled(project.projectId())
-                : project.usage().enabled();
+        return project.usage().enabled();
     }
 
     private boolean commandStatsEnabled(@Nonnull TelemetryProjectRegistration project) {
-        if (coordinatorBridge != null && coordinatorBridge.service.findProject(project.projectId()) != null) {
-            return coordinatorBridge.service.isStatsEnabled(project.projectId());
-        }
-        return this.project != null && engine != null && this.project.projectId().equalsIgnoreCase(project.projectId())
-                ? engine.isStatsEnabled(project.projectId())
-                : project.stats().enabled();
+        return project.stats().enabled();
     }
 
     private boolean commandBreadcrumbsEnabled(@Nonnull TelemetryProjectRegistration project) {
-        if (coordinatorBridge != null && coordinatorBridge.service.findProject(project.projectId()) != null) {
-            return coordinatorBridge.service.isBreadcrumbsEnabled(project.projectId());
-        }
-        return this.project != null && engine != null && this.project.projectId().equalsIgnoreCase(project.projectId())
-                ? engine.isBreadcrumbsEnabled(project.projectId())
-                : project.events().breadcrumbs().enabled();
+        return project.events().breadcrumbs().enabled();
     }
 
     @Nullable
@@ -1735,42 +1381,16 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
                 break;
             }
         }
-        if (consentProject != null && consentProject.hasOverride()) {
-            return consentProject;
-        }
-        if (coordinatorBridge != null) {
-            TelemetryProjectRegistration runtimeProject = coordinatorBridge.service.findProject(normalized);
-            if (runtimeProject != null) {
-                return runtimeProject;
-            }
-        }
         return consentProject;
     }
 
     @Nonnull
     private List<TelemetryProjectRegistration> currentConsentProjects() {
-        if (coordinatorBridge == null) {
-            return consentProjects;
-        }
-        LinkedHashMap<String, TelemetryProjectRegistration> projects = new LinkedHashMap<>();
-        for (TelemetryProjectRegistration project : consentProjects) {
-            projects.put(project.projectId().toLowerCase(Locale.ROOT), project);
-        }
-        for (TelemetryProjectRegistration project : coordinatorBridge.service.projects()) {
-            String key = project.projectId().toLowerCase(Locale.ROOT);
-            TelemetryProjectRegistration existing = projects.get(key);
-            if (existing == null || !existing.hasOverride() || project.hasOverride()) {
-                projects.put(key, project);
-            }
-        }
-        for (TelemetryProjectRegistration project : coordinatorBridge.service.manualReportProjects()) {
-            projects.putIfAbsent(project.projectId().toLowerCase(Locale.ROOT), project);
-        }
-        return List.copyOf(projects.values());
+        return consentProjects;
     }
 
     private boolean usesLocalCoordinator(@Nullable TelemetryCoordinatorBridge active) {
-        return active == null || (coordinatorBridge != null && coordinatorBridge.providerId().equals(active.providerId()));
+        return active == null;
     }
 
     @Nonnull
@@ -2280,359 +1900,6 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
         }
     }
 
-    private final class EmbeddedCoordinatorBridge implements TelemetryCoordinatorBridge {
-        private final TelemetryRuntimeCandidate candidate;
-        private final TelemetryCoordinatorService service;
-        private final AtomicBoolean active = new AtomicBoolean(false);
-
-        private EmbeddedCoordinatorBridge(@Nonnull TelemetryRuntimeCandidate candidate,
-                                          @Nonnull TelemetryCoordinatorService service) {
-            this.candidate = candidate;
-            this.service = service;
-        }
-
-        @Override
-        public String providerId() {
-            return candidate.providerId();
-        }
-
-        @Override
-        public String origin() {
-            return candidate.origin().name();
-        }
-
-        @Override
-        public String runtimeVersion() {
-            return candidate.runtimeVersion();
-        }
-
-        @Override
-        public int coordinatorProtocolVersion() {
-            return candidate.coordinatorProtocolVersion();
-        }
-
-        @Override
-        public String providerPluginIdentifier() {
-            return candidate.providerPluginIdentifier();
-        }
-
-        @Override
-        public String providerPluginVersion() {
-            return candidate.providerPluginVersion();
-        }
-
-        @Override
-        public String sourcePath() {
-            return candidate.sourcePath().toString();
-        }
-
-        @Override
-        public String sharedDataRoot() {
-            return candidate.sharedDataRoot().toString();
-        }
-
-        @Override
-        public void activate() {
-            active.set(true);
-        }
-
-        @Override
-        public void deactivate() {
-            active.set(false);
-        }
-
-        @Override
-        public boolean isActive() {
-            return active.get();
-        }
-
-        @Override
-        public void start() {
-            service.start();
-        }
-
-        @Override
-        public void shutdown() {
-            service.shutdown();
-        }
-
-        @Override
-        public boolean isEnabled() {
-            return service.isEnabled();
-        }
-
-        @Nonnull
-        @Override
-        public List<Map<String, Object>> projectSummaries() {
-            ArrayList<Map<String, Object>> projects = new ArrayList<>(service.projects().size());
-            for (TelemetryProjectRegistration project : service.projects()) {
-                projects.add(projectSummary(project));
-            }
-            return List.copyOf(projects);
-        }
-
-        @Nonnull
-        @Override
-        public Map<String, Object> findProjectSummary(@Nonnull String projectId) {
-            TelemetryProjectRegistration project = service.findProject(projectId);
-            return project == null ? Map.of() : projectSummary(project);
-        }
-
-        @Override
-        public boolean isProjectEnabled(@Nonnull String projectId) {
-            return service.isProjectEnabled(projectId);
-        }
-
-        @Override
-        public boolean setProjectEnabled(@Nonnull String projectId, boolean enabled) {
-            return service.setProjectEnabled(projectId, enabled);
-        }
-
-        @Override
-        public boolean setCrashEnabled(@Nonnull String projectId, boolean enabled) {
-            return service.setCrashEnabled(projectId, enabled);
-        }
-
-        @Override
-        public boolean setErrorEventsEnabled(@Nonnull String projectId, boolean enabled) {
-            return service.setErrorEventsEnabled(projectId, enabled);
-        }
-
-        @Override
-        public boolean isDiagnosticsEnabled(@Nonnull String projectId) {
-            return service.isDiagnosticsEnabled(projectId);
-        }
-
-        @Override
-        public boolean setDiagnosticsEnabled(@Nonnull String projectId, boolean enabled) {
-            return service.setDiagnosticsEnabled(projectId, enabled);
-        }
-
-        @Override
-        public boolean setLifecycleEventsEnabled(@Nonnull String projectId, boolean enabled) {
-            return service.setLifecycleEventsEnabled(projectId, enabled);
-        }
-
-        @Override
-        public boolean setPerformanceEnabled(@Nonnull String projectId, boolean enabled) {
-            return service.setPerformanceEnabled(projectId, enabled);
-        }
-
-        @Override
-        public boolean setUsageEnabled(@Nonnull String projectId, boolean enabled) {
-            return service.setUsageEnabled(projectId, enabled);
-        }
-
-        @Override
-        public boolean setStatsEnabled(@Nonnull String projectId, boolean enabled) {
-            return service.setStatsEnabled(projectId, enabled);
-        }
-
-        @Override
-        public boolean setBreadcrumbsEnabled(@Nonnull String projectId, boolean enabled) {
-            return service.setBreadcrumbsEnabled(projectId, enabled);
-        }
-
-        @Nonnull
-        @Override
-        public Map<String, Object> consentDiagnostics() {
-            return TelemetryConsentBridgePayload.diagnosticsSummary(EmbeddedTelemetryService.this.localConsentDiagnostics());
-        }
-
-        @Nonnull
-        @Override
-        public Map<String, Object> consentProjectDiagnostics(@Nonnull String projectId) {
-            TelemetryProjectRegistration project = findConsentProject(projectId);
-            TelemetryRuntimeDiagnostics.ProjectDiagnostics diagnostics = project == null
-                    ? null
-                    : buildProjectDiagnostics(project);
-            return diagnostics == null ? Map.of() : TelemetryConsentBridgePayload.projectDiagnosticsSummary(diagnostics);
-        }
-
-        @Override
-        public boolean applyConsentToAll(@Nonnull Map<String, Object> snapshot) {
-            return EmbeddedTelemetryService.this.applyLocalConsentToAll(TelemetryConsentBridgePayload.snapshotFromSummary(snapshot));
-        }
-
-        @Override
-        public boolean applyConsentCategoryToAll(@Nonnull String category, boolean enabled) {
-            return EmbeddedTelemetryService.this.applyLocalConsentCategoryToAll(category, enabled);
-        }
-
-        @Override
-        public boolean applyConsent(@Nonnull String projectId, @Nonnull Map<String, Object> snapshot) {
-            return EmbeddedTelemetryService.this.applyLocalConsent(
-                    projectId,
-                    TelemetryConsentBridgePayload.snapshotFromSummary(snapshot)
-            );
-        }
-
-        @Override
-        public boolean markConsentReviewed(@Nonnull String projectId) {
-            TelemetryProjectRegistration project = findConsentProject(projectId);
-            TelemetryDataPaths consentPaths = consentDataPaths();
-            return project != null
-                    && consentStateStore != null
-                    && consentPaths != null
-                    && consentStateStore.markReviewed(consentPaths.consentStateFile(), project);
-        }
-
-        @Override
-        public boolean recordBreadcrumb(@Nonnull String projectId,
-                                        @Nonnull String category,
-                                        @Nonnull String detail) {
-            return service.recordBreadcrumb(projectId, category, detail);
-        }
-
-        @Override
-        public boolean recordBreadcrumb(@Nonnull String projectId,
-                                        @Nonnull String category,
-                                        @Nonnull String detail,
-                                        @Nonnull Map<String, Object> context) {
-            return service.recordBreadcrumb(projectId, category, detail, context);
-        }
-
-        @Override
-        public boolean captureSetupFailure(@Nonnull String projectId, @Nullable Throwable throwable) {
-            return service.captureSetupFailure(projectId, throwable);
-        }
-
-        @Override
-        public boolean captureStartFailure(@Nonnull String projectId, @Nullable Throwable throwable) {
-            return service.captureStartFailure(projectId, throwable);
-        }
-
-        @Override
-        public boolean captureExceptionalWorldRemoval(@Nullable Throwable throwable,
-                                                      @Nullable String worldName,
-                                                      @Nullable String removalReason,
-                                                      @Nullable String possibleFailureCause) {
-            return service.captureExceptionalWorldRemoval(throwable, worldName, removalReason, possibleFailureCause);
-        }
-
-        @Override
-        public boolean recordError(@Nonnull String projectId,
-                                   @Nonnull String eventName,
-                                   @Nullable Throwable throwable,
-                                   @Nonnull Map<String, Object> details) {
-            return service.recordError(projectId, eventName, throwable, details);
-        }
-
-        @Override
-        public boolean recordLifecycle(@Nonnull String projectId,
-                                       @Nonnull String eventName,
-                                       int durationMs,
-                                       boolean success,
-                                       @Nonnull Map<String, Object> details) {
-            return service.recordLifecycle(projectId, eventName, durationMs, success, details);
-        }
-
-        @Override
-        public boolean recordPerformance(@Nonnull String projectId,
-                                         @Nonnull String eventName,
-                                         int durationMs,
-                                         @Nullable Double metricValue,
-                                         @Nonnull Map<String, Object> details) {
-            return service.recordPerformance(projectId, eventName, durationMs, metricValue, details);
-        }
-
-        @Override
-        public boolean recordUsage(@Nonnull String projectId,
-                                   @Nonnull String eventName,
-                                   @Nonnull Map<String, Object> details) {
-            return service.recordUsage(projectId, eventName, details);
-        }
-
-        @Override
-        public boolean recordStats(@Nonnull String projectId,
-                                   @Nonnull String eventName,
-                                   @Nonnull Map<String, Object> details) {
-            return service.recordStats(projectId, eventName, details);
-        }
-
-        @Override
-        public boolean requestFlush(@Nullable String projectId) {
-            return service.requestFlush(projectId);
-        }
-
-        @Nonnull
-        @Override
-        public TelemetryServerVerificationResult requestServerVerification() {
-            return service.requestServerVerification();
-        }
-
-        @Nonnull
-        @Override
-        public TelemetryServerVerificationResult requestServerVerification(@Nullable String claimToken) {
-            return service.requestServerVerification(claimToken);
-        }
-
-        @Override
-        public boolean captureTestReport(@Nonnull String projectId, @Nullable String detail) {
-            return service.captureTestReport(projectId, detail);
-        }
-
-        @Nonnull
-        @Override
-        public Map<String, Object> submitDiagnosticBundle(@Nonnull String projectId,
-                                                          @Nonnull Map<String, Object> bundle) {
-            return service.submitDiagnosticBundle(projectId, bundle);
-        }
-
-        @Override
-        public Map<String, Object> submitManualReport(@Nonnull String projectId,
-                                                      @Nonnull Map<String, Object> submission,
-                                                      @Nonnull Map<String, Object> playerContext) {
-            return service.submitManualReport(projectId, submission, playerContext);
-        }
-        @Nonnull
-        @Override
-        public List<Map<String, Object>> manualReportProjectSummaries() {
-            ArrayList<Map<String, Object>> projects = new ArrayList<>();
-            for (TelemetryProjectRegistration project : service.manualReportProjects()) {
-                if (project.descriptor().reports().enabled()) {
-                    projects.add(projectSummary(project));
-                }
-            }
-            return List.copyOf(projects);
-        }
-
-        @Nonnull
-        @Override
-        public Map<String, Object> findManualReportProjectSummary(@Nonnull String projectId) {
-            TelemetryProjectRegistration project = service.findManualReportProject(projectId);
-            return project == null ? Map.of() : projectSummary(project);
-        }
-
-        @Nonnull
-        @Override
-        public String manualReportReceiptStatus(@Nonnull String reportId) {
-            return service.manualReportReceiptStatus(reportId);
-        }
-
-        @Nonnull
-        @Override
-        public List<Map<String, Object>> manualReportsForReview(int maxReportsPerProject) {
-            return TelemetryManualReportBridgePayload.envelopeSummaries(service.manualReportsForReview(maxReportsPerProject));
-        }
-
-        @Override
-        public boolean approveManualReport(@Nonnull String reportId) {
-            return service.approveManualReport(reportId);
-        }
-
-        @Override
-        public boolean rejectManualReport(@Nonnull String reportId) {
-            return service.rejectManualReport(reportId);
-        }
-
-        @Nonnull
-        @Override
-        public List<String> submittedManualReportAuditLines(int maxLines) {
-            return service.submittedManualReportAuditLines(maxLines);
-        }
-    }
-
     @Nonnull
     private static TelemetryProjectDescriptor descriptorFromSummary(@Nonnull Map<String, Object> summary,
                                                                     @Nonnull String projectId,
@@ -2654,21 +1921,6 @@ public final class EmbeddedTelemetryService implements EmbeddedTelemetryHandle, 
                         + "\",\"runtimeMode\":\"" + escapeJson(runtimeMode) + "\"" + reports + "}",
                 null
         );
-    }
-    @Nonnull
-    private static Map<String, Object> projectSummary(@Nonnull TelemetryProjectRegistration project) {
-        LinkedHashMap<String, Object> summary = new LinkedHashMap<>();
-        summary.put("projectId", project.projectId());
-        summary.put("displayName", project.displayName());
-        summary.put("runtimeMode", project.runtimeMode());
-        summary.put("pluginIdentifier", project.pluginIdentifier());
-        summary.put("pluginVersion", project.pluginVersion());
-        summary.put("descriptorJson", project.descriptor().toJson());
-        summary.put("manualReportsEnabled", project.descriptor().reports().enabled());
-        if (project.sourcePath() != null) {
-            summary.put("sourcePath", project.sourcePath().toString());
-        }
-        return Map.copyOf(summary);
     }
 
     @Nullable

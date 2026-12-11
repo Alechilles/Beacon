@@ -10,14 +10,10 @@ import com.alechilles.beacon.api.TelemetryRuntimeApi;
 import com.alechilles.beacon.consent.TelemetryConsentSnapshot;
 import com.alechilles.beacon.coordinator.TelemetryCoordinatorBridge;
 import com.alechilles.beacon.coordinator.TelemetryCoordinatorRegistry;
-import com.alechilles.beacon.coordinator.TelemetryCoordinatorService;
 import com.alechilles.beacon.coordinator.TelemetryRuntimeCandidate;
 import com.alechilles.beacon.coordinator.TelemetryRuntimeOrigin;
 import com.alechilles.beacon.coordinator.TelemetryProjectContributionRegistry;
-import com.alechilles.beacon.coordinator.TelemetryServerVerificationResult;
 import com.alechilles.beacon.commands.TelemetryCommandRoot;
-import com.alechilles.beacon.crash.CrashReportClient;
-import com.alechilles.beacon.crash.CrashReportEnvelope;
 import com.alechilles.beacon.project.TelemetryProjectDescriptor;
 import com.alechilles.beacon.project.TelemetryProjectOverride;
 import com.alechilles.beacon.project.TelemetryProjectRegistration;
@@ -28,8 +24,6 @@ import com.alechilles.beacon.runtime.TelemetryConsentBridgePayload;
 import com.alechilles.beacon.runtime.TelemetryDataPaths;
 import com.alechilles.beacon.runtime.TelemetryRuntimeSettings;
 import com.alechilles.beacon.runtime.host.TelemetryRuntimeHostHandle;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import com.hypixel.hytale.common.plugin.PluginManifest;
 import com.hypixel.hytale.common.plugin.PluginIdentifier;
 import com.hypixel.hytale.common.semver.Semver;
@@ -52,16 +46,8 @@ import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
-import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Map;
-import java.util.Queue;
-import java.util.UUID;
-import java.util.concurrent.AbstractExecutorService;
-import java.util.concurrent.Callable;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.ScheduledFuture;
-import java.util.concurrent.TimeUnit;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -420,13 +406,11 @@ class EmbeddedTelemetryServiceTest {
                 "1.0.0",
                 tempDir.resolve("Embedded Mod.jar")
         );
-        EmbeddedTelemetryService service = new EmbeddedTelemetryService(
+        EmbeddedTelemetryService service = EmbeddedTelemetryService.fromHost(
                 settings,
                 dataPaths,
                 registration,
-                List.of(new CrashReportEnvelope.LoadedModMetadata("Example:Embedded Mod", "1.0.0")),
-                new SequencedClient(CrashReportClient.UploadResult.success(204)),
-                null,
+                new FakeHostHandle(registration),
                 null
         );
 
@@ -511,413 +495,6 @@ class EmbeddedTelemetryServiceTest {
     }
 
     @Test
-    void crashEnabledEmbeddedServiceQueuesManualTestReport() {
-        Path telemetryRoot = tempDir.resolve("Telemetry");
-        TelemetryRuntimeSettings settings = TelemetryRuntimeSettings.load(telemetryRoot.resolve("Settings").resolve("runtime.json"), null);
-        TelemetryDataPaths dataPaths = new TelemetryDataPaths(
-                telemetryRoot,
-                settings.filePath(),
-                telemetryRoot.resolve("Settings").resolve("projects"),
-                telemetryRoot,
-                telemetryRoot.resolve("crash-reports"),
-                telemetryRoot.resolve("events"),
-                null
-        );
-        TelemetryProjectRegistration registration = new TelemetryProjectRegistration(
-                descriptor(),
-                "Example:Embedded Mod",
-                "1.0.0",
-                tempDir.resolve("Embedded Mod.jar")
-        );
-        SequencedClient client = new SequencedClient(CrashReportClient.UploadResult.success(204));
-        EmbeddedTelemetryService service = new EmbeddedTelemetryService(
-                settings,
-                dataPaths,
-                registration,
-                List.of(new CrashReportEnvelope.LoadedModMetadata("Example:Embedded Mod", "1.0.0")),
-                client,
-                null,
-                null
-        );
-
-        assertTrue(service.captureTestReport("embedded-check"));
-        assertEquals(1, service.pendingReports());
-        assertEquals(1, service.flushPendingReportsNow("manual-test").attempted());
-    }
-
-    @Test
-    void embeddedServiceCapturesAndFlushesForOneOwningProject() {
-        Path telemetryRoot = tempDir.resolve("Telemetry");
-        TelemetryRuntimeSettings settings = TelemetryRuntimeSettings.load(telemetryRoot.resolve("Settings").resolve("runtime.json"), null);
-        TelemetryDataPaths dataPaths = new TelemetryDataPaths(
-                telemetryRoot,
-                settings.filePath(),
-                telemetryRoot.resolve("Settings").resolve("projects"),
-                telemetryRoot,
-                telemetryRoot.resolve("crash-reports"),
-                telemetryRoot.resolve("events"),
-                null
-        );
-        TelemetryProjectDescriptor descriptor = TelemetryProjectDescriptor.fromJson(
-                """
-                {
-                  "projectId": "embedded-mod",
-                  "displayName": "Embedded Mod",
-                  "runtimeMode": "embedded",
-                  "ownerPluginIdentifiers": ["Example:Embedded Mod"],
-                  "packagePrefixes": ["com.example.embedded"],
-                  "capture": {
-                    "uncaughtExceptions": true,
-                    "setupFailures": true,
-                    "startFailures": true,
-                    "exceptionalWorldRemovals": true
-                  },
-                  "events": {
-                    "errors": { "enabled": true },
-                    "breadcrumbs": { "enabled": true }
-                  },
-                  "diagnostics": {
-                    "supported": true,
-                    "defaultEnabled": true
-                  },
-                  "defaults": {
-                    "destinationMode": "custom"
-                  },
-                  "customEndpoint": {
-                    "url": "https://example.invalid/telemetry"
-                  }
-                }
-                """,
-                null
-        );
-        TelemetryProjectRegistration registration = new TelemetryProjectRegistration(
-                descriptor,
-                "Example:Embedded Mod",
-                "1.0.0",
-                tempDir.resolve("Embedded Mod.jar")
-        );
-        SequencedClient client = new SequencedClient(
-                CrashReportClient.UploadResult.failure(500, "server error"),
-                CrashReportClient.UploadResult.success(204)
-        );
-        EmbeddedTelemetryService service = new EmbeddedTelemetryService(
-                settings,
-                dataPaths,
-                registration,
-                List.of(new CrashReportEnvelope.LoadedModMetadata("Example:Embedded Mod", "1.0.0")),
-                client,
-                null,
-                null
-        );
-
-        service.recordBreadcrumb("bootstrap", "Embedded config loaded.");
-        RuntimeException throwable = new RuntimeException("embedded setup failed");
-        throwable.setStackTrace(new StackTraceElement[]{
-                new StackTraceElement("com.example.embedded.EmbeddedMod", "setup", "EmbeddedMod.java", 12)
-        });
-
-        service.captureSetupFailure(throwable);
-        assertEquals(1, service.pendingReports());
-        assertEquals(1, service.flushPendingReportsNow("embedded-first").attempted());
-        assertEquals(0, service.flushPendingReportsNow("embedded-second").attempted());
-        assertEquals(1, service.flushPendingReportsNow("manual").attempted());
-        assertEquals(0, service.flushPendingReportsNow("embedded-third").attempted());
-        assertEquals(2, client.calls);
-        JsonObject firstPayload = JsonParser.parseString(client.payloads.getFirst()).getAsJsonObject();
-        assertEquals("embedded-mod", firstPayload.get("projectId").getAsString());
-        UUID.fromString(firstPayload.get("serverId").getAsString());
-        assertTrue(java.nio.file.Files.isRegularFile(telemetryRoot.resolve("Settings").resolve("server-identity.json")));
-        assertTrue(firstPayload.getAsJsonArray("breadcrumbs").size() > 0);
-    }
-
-    @Test
-    void embeddedGenericEventsIncludeStableServerId() {
-        Path telemetryRoot = tempDir.resolve("Telemetry");
-        TelemetryRuntimeSettings settings = TelemetryRuntimeSettings.load(telemetryRoot.resolve("Settings").resolve("runtime.json"), null);
-        TelemetryDataPaths dataPaths = new TelemetryDataPaths(
-                telemetryRoot,
-                settings.filePath(),
-                telemetryRoot.resolve("Settings").resolve("projects"),
-                telemetryRoot,
-                telemetryRoot.resolve("crash-reports"),
-                telemetryRoot.resolve("events"),
-                null
-        );
-        TelemetryProjectDescriptor descriptor = TelemetryProjectDescriptor.fromJson(
-                """
-                {
-                  "projectId": "embedded-mod",
-                  "displayName": "Embedded Mod",
-                  "runtimeMode": "embedded",
-                  "ownerPluginIdentifiers": ["Example:Embedded Mod"],
-                  "packagePrefixes": ["com.example.embedded"],
-                  "events": {
-                    "errors": { "enabled": true }
-                  },
-                  "defaults": {
-                    "destinationMode": "custom"
-                  },
-                  "customEndpoint": {
-                    "url": "https://example.invalid/telemetry",
-                    "eventUrl": "https://example.invalid/telemetry/event"
-                  }
-                }
-                """,
-                null
-        );
-        TelemetryProjectRegistration registration = new TelemetryProjectRegistration(
-                descriptor,
-                "Example:Embedded Mod",
-                "1.0.0",
-                tempDir.resolve("Embedded Mod.jar")
-        );
-        SequencedClient client = new SequencedClient(CrashReportClient.UploadResult.success(204));
-        EmbeddedTelemetryService service = new EmbeddedTelemetryService(
-                settings,
-                dataPaths,
-                registration,
-                List.of(new CrashReportEnvelope.LoadedModMetadata("Example:Embedded Mod", "1.0.0")),
-                client,
-                null,
-                null
-        );
-
-        service.recordError("embedded_event", null, "Embedded runtime event");
-
-        assertEquals(1, service.flushPendingReportsNow("embedded-event").attempted());
-        JsonObject payload = JsonParser.parseString(client.payloads.getFirst()).getAsJsonObject();
-        assertEquals("embedded-mod", payload.get("projectId").getAsString());
-        assertEquals(2, payload.get("schemaVersion").getAsInt());
-        UUID.fromString(payload.get("serverId").getAsString());
-        assertTrue(java.nio.file.Files.isRegularFile(telemetryRoot.resolve("Settings").resolve("server-identity.json")));
-    }
-
-    @Test
-    void embeddedStatsHeartbeatQueuesStandardStatsEvent() throws Exception {
-        Path telemetryRoot = tempDir.resolve("Telemetry");
-        TelemetryRuntimeSettings settings = TelemetryRuntimeSettings.load(telemetryRoot.resolve("Settings").resolve("runtime.json"), null);
-        TelemetryDataPaths dataPaths = new TelemetryDataPaths(
-                telemetryRoot,
-                settings.filePath(),
-                telemetryRoot.resolve("Settings").resolve("projects"),
-                telemetryRoot,
-                telemetryRoot.resolve("crash-reports"),
-                telemetryRoot.resolve("events"),
-                null
-        );
-        Files.createDirectories(telemetryRoot.resolve("Settings"));
-        Files.writeString(telemetryRoot.resolve("Settings").resolve("server-identity.json"), """
-                {
-                  "serverId": "550e8400-e29b-41d4-a716-446655440000",
-                  "serverClaimToken": "ms_claim_test"
-                }
-                """);
-        TelemetryProjectRegistration registration = new TelemetryProjectRegistration(
-                descriptorWithStats(),
-                "Example:Embedded Mod",
-                "1.0.0",
-                tempDir.resolve("Embedded Mod.jar")
-        );
-        SequencedClient client = new SequencedClient(CrashReportClient.UploadResult.success(204));
-        EmbeddedTelemetryPlayerCounter playerCounter = new EmbeddedTelemetryPlayerCounter();
-        playerCounter.markReady(UUID.randomUUID());
-        playerCounter.markReady(UUID.randomUUID());
-        EmbeddedTelemetryService service = new EmbeddedTelemetryService(
-                settings,
-                dataPaths,
-                registration,
-                List.of(new CrashReportEnvelope.LoadedModMetadata("Example:Embedded Mod", "1.0.0")),
-                client,
-                null,
-                null,
-                playerCounter
-        );
-
-        service.emitStatsHeartbeatNow();
-
-        assertEquals(1, service.flushPendingReportsNow("embedded-stats-heartbeat").attempted());
-        JsonObject payload = JsonParser.parseString(client.payloads.getFirst()).getAsJsonObject();
-        assertEquals("stats", payload.get("eventType").getAsString());
-        assertEquals("heartbeat", payload.get("eventName").getAsString());
-        assertEquals(2, payload.getAsJsonObject("details").get("playersOnline").getAsInt());
-        assertEquals(2, payload.getAsJsonObject("details").get("maxPlayersSinceLastReport").getAsInt());
-        assertEquals(1.67, payload.getAsJsonObject("details").get("avgPlayersSinceLastReport").getAsDouble(), 0.01);
-        assertEquals("ms_claim_test", payload.getAsJsonObject("details").get("serverClaimToken").getAsString());
-    }
-
-    @Test
-    void startSchedulesStatsHeartbeatAfterStartupDelay() {
-        Path telemetryRoot = tempDir.resolve("Telemetry");
-        TelemetryRuntimeSettings settings = TelemetryRuntimeSettings.load(telemetryRoot.resolve("Settings").resolve("runtime.json"), null);
-        TelemetryDataPaths dataPaths = new TelemetryDataPaths(
-                telemetryRoot,
-                settings.filePath(),
-                telemetryRoot.resolve("Settings").resolve("projects"),
-                telemetryRoot,
-                telemetryRoot.resolve("crash-reports"),
-                telemetryRoot.resolve("events"),
-                null
-        );
-        TelemetryProjectRegistration registration = new TelemetryProjectRegistration(
-                descriptorWithStats(),
-                "Example:Embedded Mod",
-                "1.0.0",
-                tempDir.resolve("Embedded Mod.jar")
-        );
-        SequencedClient client = new SequencedClient(CrashReportClient.UploadResult.success(204));
-        QueuedScheduledExecutor executor = new QueuedScheduledExecutor();
-        EmbeddedTelemetryService service = new EmbeddedTelemetryService(
-                settings,
-                dataPaths,
-                registration,
-                List.of(new CrashReportEnvelope.LoadedModMetadata("Example:Embedded Mod", "1.0.0")),
-                client,
-                null,
-                executor,
-                new EmbeddedTelemetryPlayerCounter()
-        );
-
-        service.start();
-
-        assertEquals(0, service.pendingReports());
-        assertEquals(1, executor.queuedTasks());
-        assertTrue(executor.lastScheduledDelaySeconds() >= 120);
-        assertTrue(executor.lastScheduledDelaySeconds() <= 300);
-
-        executor.runNext();
-        service.flushPendingReportsNow("startup-heartbeat-barrier");
-
-        assertEquals(1, client.calls);
-        JsonObject payload = JsonParser.parseString(client.payloads.getFirst()).getAsJsonObject();
-        assertEquals("stats", payload.get("eventType").getAsString());
-        assertEquals("heartbeat", payload.get("eventName").getAsString());
-    }
-
-    @Test
-    void shutdownQueuesBestEffortStatsHeartbeatAfterStart() {
-        Path telemetryRoot = tempDir.resolve("Telemetry");
-        TelemetryRuntimeSettings settings = TelemetryRuntimeSettings.load(telemetryRoot.resolve("Settings").resolve("runtime.json"), null);
-        TelemetryDataPaths dataPaths = new TelemetryDataPaths(
-                telemetryRoot,
-                settings.filePath(),
-                telemetryRoot.resolve("Settings").resolve("projects"),
-                telemetryRoot,
-                telemetryRoot.resolve("crash-reports"),
-                telemetryRoot.resolve("events"),
-                null
-        );
-        TelemetryProjectRegistration registration = new TelemetryProjectRegistration(
-                descriptorWithStats(),
-                "Example:Embedded Mod",
-                "1.0.0",
-                tempDir.resolve("Embedded Mod.jar")
-        );
-        SequencedClient client = new SequencedClient(CrashReportClient.UploadResult.success(204));
-        EmbeddedTelemetryService service = new EmbeddedTelemetryService(
-                settings,
-                dataPaths,
-                registration,
-                List.of(new CrashReportEnvelope.LoadedModMetadata("Example:Embedded Mod", "1.0.0")),
-                client,
-                null,
-                new QueuedScheduledExecutor(),
-                new EmbeddedTelemetryPlayerCounter()
-        );
-
-        service.start();
-        service.shutdown();
-
-        assertEquals(1, client.payloads.size());
-        JsonObject payload = JsonParser.parseString(client.payloads.getFirst()).getAsJsonObject();
-        assertEquals("stats", payload.get("eventType").getAsString());
-        assertEquals("heartbeat", payload.get("eventName").getAsString());
-    }
-
-    @Test
-    void embeddedServiceRegistersCoordinatorCandidateAndForwardsThroughActiveBridge() {
-        Path telemetryRoot = tempDir.resolve("Telemetry");
-        TelemetryRuntimeSettings settings = TelemetryRuntimeSettings.load(telemetryRoot.resolve("Settings").resolve("runtime.json"), null);
-        TelemetryDataPaths dataPaths = new TelemetryDataPaths(
-                telemetryRoot,
-                settings.filePath(),
-                telemetryRoot.resolve("Settings").resolve("projects"),
-                telemetryRoot,
-                telemetryRoot.resolve("crash-reports"),
-                telemetryRoot.resolve("events"),
-                tempDir.resolve("Mods")
-        );
-        TelemetryProjectRegistration registration = new TelemetryProjectRegistration(
-                descriptor(),
-                "Example:Embedded Mod",
-                "1.0.0",
-                tempDir.resolve("Embedded Mod.jar")
-        );
-        SequencedClient client = new SequencedClient(CrashReportClient.UploadResult.success(204));
-        TelemetryCoordinatorService coordinatorService = new TelemetryCoordinatorService(
-                settings,
-                dataPaths,
-                List.of(registration),
-                List.of(registration),
-                List.of(new CrashReportEnvelope.LoadedModMetadata("Example:Embedded Mod", "1.0.0")),
-                client,
-                null,
-                null
-        );
-        TelemetryRuntimeCandidate candidate = new TelemetryRuntimeCandidate(
-                "embedded:Example:Embedded Mod",
-                TelemetryRuntimeOrigin.EMBEDDED,
-                "0.1.4",
-                TelemetryCoordinatorRegistry.COORDINATOR_PROTOCOL_VERSION,
-                "Example:Embedded Mod",
-                "1.0.0",
-                tempDir.resolve("Embedded Mod.jar"),
-                telemetryRoot
-        );
-        EmbeddedTelemetryService service = new EmbeddedTelemetryService(
-                settings,
-                dataPaths,
-                registration,
-                List.of(new CrashReportEnvelope.LoadedModMetadata("Example:Embedded Mod", "1.0.0")),
-                client,
-                null,
-                null,
-                new EmbeddedTelemetryPlayerCounter(),
-                candidate,
-                coordinatorService
-        );
-
-        service.start();
-        assertTrue(service.setProjectEnabled(false));
-        assertFalse(service.isEnabled());
-        service.recordError("disabled_event", null, "Should not queue while disabled.");
-        assertEquals(0, service.flushPendingReportsNow("embedded-disabled").attempted());
-        assertTrue(service.setProjectEnabled(true));
-        assertTrue(service.isEnabled());
-        service.recordError("embedded_event", null, "Forwarded through coordinator bridge.");
-
-        assertEquals("embedded:Example:Embedded Mod", TelemetryCoordinatorRegistry.activeBridge().providerId());
-        Map<String, Object> diagnostics = TelemetryCoordinatorRegistry.activeBridge().consentDiagnostics();
-        assertEquals(1, ((List<?>) diagnostics.get("projects")).size());
-        assertEquals("embedded-mod", TelemetryCoordinatorRegistry.activeBridge()
-                .consentProjectDiagnostics("embedded-mod")
-                .get("projectId"));
-        assertEquals(1, service.flushPendingReportsNow("embedded-bridge").attempted());
-        assertEquals(1, client.calls);
-        assertTrue(TelemetryCoordinatorRegistry.activeBridge().applyConsent(
-                "embedded-mod",
-                TelemetryConsentBridgePayload.snapshotSummary(
-                        new TelemetryConsentSnapshot(false, false, false, true, false, false, false, false, false)
-                )
-        ));
-        assertFalse(service.consentProjectDiagnostics("embedded-mod").enabled());
-        assertFalse(service.consentProjectDiagnostics("embedded-mod").errorEnabled());
-        assertTrue(service.consentProjectDiagnostics("embedded-mod").diagnosticsEnabled());
-
-        service.shutdown();
-        assertTrue(TelemetryCoordinatorRegistry.activeBridge() == null);
-    }
-
-    @Test
     void diagnosticSubmissionFailsClosedForLegacyActiveCoordinator() {
         Path telemetryRoot = tempDir.resolve("legacy-active-telemetry");
         TelemetryRuntimeSettings settings = TelemetryRuntimeSettings.load(
@@ -949,15 +526,12 @@ class EmbeddedTelemetryServiceTest {
                 tempDir.resolve("LegacyTelemetry")
         ));
         TelemetryCoordinatorRegistry.register(legacy);
-        EmbeddedTelemetryService service = new EmbeddedTelemetryService(
+        EmbeddedTelemetryService service = EmbeddedTelemetryService.fromHost(
                 settings,
                 dataPaths,
                 registration,
-                List.of(new CrashReportEnvelope.LoadedModMetadata("Example:Embedded Mod", "1.0.0")),
-                new SequencedClient(CrashReportClient.UploadResult.success(204)),
-                null,
-                null,
-                new EmbeddedTelemetryPlayerCounter()
+                new FakeHostHandle(registration),
+                null
         );
 
         TelemetryDiagnosticBundleResult result = service.submitDiagnosticBundle(
@@ -1010,94 +584,6 @@ class EmbeddedTelemetryServiceTest {
     }
 
     @Test
-    void coordinatorBackedEmbeddedConsentIncludesConsentOnlyProjects() throws Exception {
-        Path telemetryRoot = tempDir.resolve("Telemetry");
-        TelemetryRuntimeSettings settings = TelemetryRuntimeSettings.load(telemetryRoot.resolve("Settings").resolve("runtime.json"), null);
-        TelemetryDataPaths dataPaths = new TelemetryDataPaths(
-                telemetryRoot,
-                settings.filePath(),
-                telemetryRoot.resolve("Settings").resolve("projects"),
-                telemetryRoot,
-                telemetryRoot.resolve("crash-reports"),
-                telemetryRoot.resolve("events"),
-                tempDir.resolve("Mods")
-        );
-        TelemetryProjectRegistration runtimeRegistration = new TelemetryProjectRegistration(
-                descriptor(),
-                "Example:Embedded Mod",
-                "1.0.0",
-                tempDir.resolve("Embedded Mod.jar")
-        );
-        TelemetryProjectRegistration consentOnlyRegistration = new TelemetryProjectRegistration(
-                consentOnlyDescriptor(),
-                "Example:Consent Only Mod",
-                "2.0.0",
-                tempDir.resolve("Consent Only Mod.jar")
-        );
-        SequencedClient client = new SequencedClient(CrashReportClient.UploadResult.success(204));
-        TelemetryCoordinatorService coordinatorService = new TelemetryCoordinatorService(
-                settings,
-                dataPaths,
-                List.of(runtimeRegistration),
-                List.of(runtimeRegistration, consentOnlyRegistration),
-                List.of(
-                        new CrashReportEnvelope.LoadedModMetadata("Example:Embedded Mod", "1.0.0"),
-                        new CrashReportEnvelope.LoadedModMetadata("Example:Consent Only Mod", "2.0.0")
-                ),
-                client,
-                null,
-                null
-        );
-        EmbeddedTelemetryService service = new EmbeddedTelemetryService(
-                settings,
-                dataPaths,
-                consentOnlyRegistration,
-                List.of(new CrashReportEnvelope.LoadedModMetadata("Example:Embedded Mod", "1.0.0")),
-                client,
-                null,
-                null,
-                new EmbeddedTelemetryPlayerCounter(),
-                new TelemetryRuntimeCandidate(
-                        "embedded:Example:Embedded Mod",
-                        TelemetryRuntimeOrigin.EMBEDDED,
-                        "0.1.4",
-                        TelemetryCoordinatorRegistry.COORDINATOR_PROTOCOL_VERSION,
-                        "Example:Embedded Mod",
-                        "1.0.0",
-                        tempDir.resolve("Embedded Mod.jar"),
-                        telemetryRoot
-                ),
-                coordinatorService
-        );
-
-        service.start();
-
-        assertTrue(service.isEnabled());
-        assertEquals(
-                List.of("embedded-mod", "consent-only-mod"),
-                service.consentDiagnostics().projects().stream()
-                        .map(com.alechilles.beacon.runtime.TelemetryRuntimeDiagnostics.ProjectDiagnostics::projectId)
-                        .toList()
-        );
-        assertTrue(service.consentProjectDiagnostics("consent-only-mod").enabled());
-        assertTrue(service.applyConsent(
-                "consent-only-mod",
-                new TelemetryConsentSnapshot(false, false, false, false, false, false, false, false)
-        ));
-        assertFalse(service.consentProjectDiagnostics("consent-only-mod").enabled());
-        assertFalse(service.isEnabled());
-        String overrideRaw = java.nio.file.Files.readString(dataPaths.projectOverrideFile("consent-only-mod"));
-        JsonObject override = JsonParser.parseString(overrideRaw).getAsJsonObject();
-        assertFalse(override.get("enabled").getAsBoolean());
-        assertFalse(override.getAsJsonObject("events").getAsJsonObject("errors").get("enabled").getAsBoolean());
-        assertTrue(service.markConsentReviewed("consent-only-mod"));
-        assertTrue(service.unreviewedConsentProjects().stream()
-                .noneMatch(project -> project.projectId().equals("consent-only-mod")));
-
-        service.shutdown();
-    }
-
-    @Test
     void passiveEmbeddedConsentRuntimeUsesActiveProviderBridgeView() {
         Path telemetryRoot = tempDir.resolve("Telemetry");
         TelemetryRuntimeSettings settings = TelemetryRuntimeSettings.load(telemetryRoot.resolve("Settings").resolve("runtime.json"), null);
@@ -1116,17 +602,6 @@ class EmbeddedTelemetryServiceTest {
                 "1.0.0",
                 tempDir.resolve("Embedded Mod.jar")
         );
-        SequencedClient client = new SequencedClient(CrashReportClient.UploadResult.success(204));
-        TelemetryCoordinatorService coordinatorService = new TelemetryCoordinatorService(
-                settings,
-                dataPaths,
-                List.of(registration),
-                List.of(registration),
-                List.of(new CrashReportEnvelope.LoadedModMetadata("Example:Embedded Mod", "1.0.0")),
-                client,
-                null,
-                null
-        );
         ProviderStyleConsentBridge active = new ProviderStyleConsentBridge(new TelemetryRuntimeCandidate(
                 "standalone:Example:Provider",
                 TelemetryRuntimeOrigin.STANDALONE,
@@ -1137,32 +612,17 @@ class EmbeddedTelemetryServiceTest {
                 tempDir.resolve("Provider.jar"),
                 tempDir.resolve("ProviderTelemetry")
         ));
-        EmbeddedTelemetryService service = new EmbeddedTelemetryService(
+        EmbeddedTelemetryService service = EmbeddedTelemetryService.fromHost(
                 settings,
                 dataPaths,
                 registration,
-                List.of(new CrashReportEnvelope.LoadedModMetadata("Example:Embedded Mod", "1.0.0")),
-                client,
-                null,
-                null,
-                new EmbeddedTelemetryPlayerCounter(),
-                new TelemetryRuntimeCandidate(
-                        "embedded:Example:Embedded Mod",
-                        TelemetryRuntimeOrigin.EMBEDDED,
-                        "0.1.4",
-                        TelemetryCoordinatorRegistry.COORDINATOR_PROTOCOL_VERSION,
-                        "Example:Embedded Mod",
-                        "1.0.0",
-                        tempDir.resolve("Embedded Mod.jar"),
-                        telemetryRoot
-                ),
-                coordinatorService
+                new FakeHostHandle(registration),
+                null
         );
 
         TelemetryCoordinatorRegistry.register(active);
         service.start();
 
-        assertFalse(service.ownsActiveCoordinator());
         assertEquals("standalone:Example:Provider", service.activeCoordinatorProviderId());
         assertEquals(List.of("provider-mod", "provider-consent-only"), service.commandProjects().stream()
                 .map(TelemetryProjectRegistration::projectId)
@@ -1189,188 +649,6 @@ class EmbeddedTelemetryServiceTest {
         assertEquals(List.of("provider-mod"), active.reviewedProjectIds);
 
         service.shutdown();
-    }
-
-    @Test
-    void serverVerificationFallsBackToLocalRuntimeWhenActiveBridgeDoesNotSupportIt() throws Exception {
-        Path telemetryRoot = tempDir.resolve("Telemetry");
-        TelemetryRuntimeSettings settings = TelemetryRuntimeSettings.load(telemetryRoot.resolve("Settings").resolve("runtime.json"), null);
-        TelemetryDataPaths dataPaths = new TelemetryDataPaths(
-                telemetryRoot,
-                settings.filePath(),
-                telemetryRoot.resolve("Settings").resolve("projects"),
-                telemetryRoot,
-                telemetryRoot.resolve("crash-reports"),
-                telemetryRoot.resolve("events"),
-                null
-        );
-        Files.createDirectories(telemetryRoot.resolve("Settings"));
-        Files.writeString(telemetryRoot.resolve("Settings").resolve("server-identity.json"), """
-                {
-                  "serverId": "023d9570-243a-4bbf-bca7-cf54d286b4cb",
-                  "serverClaimToken": "ms_claim_gvDFjGzV7j-GTUWDrD7jZ_qBiDFmfSVT"
-                }
-                """);
-        TelemetryProjectRegistration registration = new TelemetryProjectRegistration(
-                descriptorWithStats(),
-                "Example:Embedded Mod",
-                "1.0.0",
-                tempDir.resolve("Embedded Mod.jar")
-        );
-        SequencedClient client = new SequencedClient(CrashReportClient.UploadResult.success(204));
-        EmbeddedTelemetryPlayerCounter playerCounter = new EmbeddedTelemetryPlayerCounter();
-        playerCounter.markReady(UUID.randomUUID());
-        EmbeddedTelemetryService service = new EmbeddedTelemetryService(
-                settings,
-                dataPaths,
-                registration,
-                List.of(new CrashReportEnvelope.LoadedModMetadata("Example:Embedded Mod", "1.0.0")),
-                client,
-                null,
-                null,
-                playerCounter
-        );
-        ProviderStyleConsentBridge oldActiveBridge = new ProviderStyleConsentBridge(new TelemetryRuntimeCandidate(
-                "standalone:Example:Old Provider",
-                TelemetryRuntimeOrigin.STANDALONE,
-                "0.2.1",
-                TelemetryCoordinatorRegistry.COORDINATOR_PROTOCOL_VERSION,
-                "Example:Old Provider",
-                "1.0.0",
-                tempDir.resolve("OldProvider.jar"),
-                tempDir.resolve("OldProviderTelemetry")
-        ));
-        TelemetryCoordinatorRegistry.register(oldActiveBridge);
-
-        TelemetryServerVerificationResult result = service.commandServerVerification();
-
-        assertEquals(TelemetryServerVerificationResult.Status.QUEUED, result.status());
-        assertEquals(1, result.flushSummary().attempted());
-        JsonObject payload = JsonParser.parseString(client.payloads.getFirst()).getAsJsonObject();
-        assertEquals("ms_claim_gvDFjGzV7j-GTUWDrD7jZ_qBiDFmfSVT", payload.getAsJsonObject("details").get("serverClaimToken").getAsString());
-    }
-
-    @Test
-    void shutdownCompletesStatsHeartbeatWithoutDuplicateUpload() {
-        Path telemetryRoot = tempDir.resolve("Telemetry");
-        TelemetryRuntimeSettings settings = TelemetryRuntimeSettings.load(telemetryRoot.resolve("Settings").resolve("runtime.json"), null);
-        TelemetryDataPaths dataPaths = new TelemetryDataPaths(
-                telemetryRoot,
-                settings.filePath(),
-                telemetryRoot.resolve("Settings").resolve("projects"),
-                telemetryRoot,
-                telemetryRoot.resolve("crash-reports"),
-                telemetryRoot.resolve("events"),
-                null
-        );
-        TelemetryProjectRegistration registration = new TelemetryProjectRegistration(
-                descriptorWithStats(),
-                "Example:Embedded Mod",
-                "1.0.0",
-                tempDir.resolve("Embedded Mod.jar")
-        );
-        SequencedClient client = new SequencedClient(CrashReportClient.UploadResult.success(204));
-        QueuedScheduledExecutor executor = new QueuedScheduledExecutor();
-        EmbeddedTelemetryService service = new EmbeddedTelemetryService(
-                settings,
-                dataPaths,
-                registration,
-                List.of(new CrashReportEnvelope.LoadedModMetadata("Example:Embedded Mod", "1.0.0")),
-                client,
-                null,
-                executor,
-                new EmbeddedTelemetryPlayerCounter()
-        );
-
-        service.emitStatsHeartbeatNow();
-        service.shutdown();
-
-        assertEquals(1, client.calls);
-        assertEquals(0, service.pendingReports());
-    }
-
-    @Test
-    void embeddedProjectEnabledControlPersistsAndBlocksCaptureImmediately() throws Exception {
-        Path telemetryRoot = tempDir.resolve("Telemetry");
-        TelemetryRuntimeSettings settings = TelemetryRuntimeSettings.load(telemetryRoot.resolve("Settings").resolve("runtime.json"), null);
-        TelemetryDataPaths dataPaths = new TelemetryDataPaths(
-                telemetryRoot,
-                settings.filePath(),
-                telemetryRoot.resolve("Settings").resolve("projects"),
-                telemetryRoot,
-                telemetryRoot.resolve("crash-reports"),
-                telemetryRoot.resolve("events"),
-                null
-        );
-        TelemetryProjectRegistration registration = new TelemetryProjectRegistration(
-                descriptor(),
-                "Example:Embedded Mod",
-                "1.0.0",
-                tempDir.resolve("Embedded Mod.jar")
-        );
-        SequencedClient client = new SequencedClient(CrashReportClient.UploadResult.success(204));
-        EmbeddedTelemetryService service = new EmbeddedTelemetryService(
-                settings,
-                dataPaths,
-                registration,
-                List.of(new CrashReportEnvelope.LoadedModMetadata("Example:Embedded Mod", "1.0.0")),
-                client,
-                null,
-                null
-        );
-
-        assertTrue(service.setProjectEnabled(false));
-        assertFalse(service.isEnabled());
-        service.captureSetupFailure(testThrowable());
-        service.recordError("embedded_event", null, "Embedded runtime event");
-
-        assertEquals(0, service.pendingReports());
-        assertEquals(0, service.flushPendingReportsNow("disabled").attempted());
-        String overrideRaw = java.nio.file.Files.readString(dataPaths.projectOverrideFile("embedded-mod"));
-        JsonObject override = JsonParser.parseString(overrideRaw).getAsJsonObject();
-        assertFalse(override.get("enabled").getAsBoolean());
-    }
-
-    @Test
-    void embeddedBreadcrumbControlPersistsAndSuppressesBreadcrumbPayloads() throws Exception {
-        Path telemetryRoot = tempDir.resolve("Telemetry");
-        TelemetryRuntimeSettings settings = TelemetryRuntimeSettings.load(telemetryRoot.resolve("Settings").resolve("runtime.json"), null);
-        TelemetryDataPaths dataPaths = new TelemetryDataPaths(
-                telemetryRoot,
-                settings.filePath(),
-                telemetryRoot.resolve("Settings").resolve("projects"),
-                telemetryRoot,
-                telemetryRoot.resolve("crash-reports"),
-                telemetryRoot.resolve("events"),
-                null
-        );
-        TelemetryProjectRegistration registration = new TelemetryProjectRegistration(
-                descriptor(),
-                "Example:Embedded Mod",
-                "1.0.0",
-                tempDir.resolve("Embedded Mod.jar")
-        );
-        SequencedClient client = new SequencedClient(CrashReportClient.UploadResult.success(204));
-        EmbeddedTelemetryService service = new EmbeddedTelemetryService(
-                settings,
-                dataPaths,
-                registration,
-                List.of(new CrashReportEnvelope.LoadedModMetadata("Example:Embedded Mod", "1.0.0")),
-                client,
-                null,
-                null
-        );
-
-        assertTrue(service.setBreadcrumbsEnabled(false));
-        service.recordBreadcrumb("bootstrap", "Should not be included.");
-        service.captureSetupFailure(testThrowable());
-
-        assertEquals(1, service.flushPendingReportsNow("breadcrumbs-disabled").attempted());
-        JsonObject payload = JsonParser.parseString(client.payloads.getFirst()).getAsJsonObject();
-        assertEquals(0, payload.getAsJsonArray("breadcrumbs").size());
-        String overrideRaw = java.nio.file.Files.readString(dataPaths.projectOverrideFile("embedded-mod"));
-        JsonObject override = JsonParser.parseString(overrideRaw).getAsJsonObject();
-        assertFalse(override.getAsJsonObject("events").getAsJsonObject("breadcrumbs").get("enabled").getAsBoolean());
     }
 
     private static TelemetryDataPaths dataPaths(Path telemetryRoot) {
@@ -1423,218 +701,6 @@ class EmbeddedTelemetryServiceTest {
                 """,
                 null
         );
-    }
-
-    private static TelemetryProjectDescriptor descriptorWithStats() {
-        return TelemetryProjectDescriptor.fromJson(
-                """
-                {
-                  "projectId": "embedded-mod",
-                  "displayName": "Embedded Mod",
-                  "runtimeMode": "embedded",
-                  "ownerPluginIdentifiers": ["Example:Embedded Mod"],
-                  "packagePrefixes": ["com.example.embedded"],
-                  "defaults": {
-                    "destinationMode": "custom"
-                  },
-                  "customEndpoint": {
-                    "url": "https://example.invalid/telemetry",
-                    "eventUrl": "https://example.invalid/telemetry/event"
-                  },
-                  "stats": {
-                    "enabled": true
-                  }
-                }
-                """,
-                null
-        );
-    }
-
-    private static TelemetryProjectDescriptor consentOnlyDescriptor() {
-        return TelemetryProjectDescriptor.fromJson(
-                """
-                {
-                  "projectId": "consent-only-mod",
-                  "displayName": "Consent Only Mod",
-                  "runtimeMode": "embedded",
-                  "ownerPluginIdentifiers": ["Example:Consent Only Mod"],
-                  "packagePrefixes": ["com.example.consentonly"],
-                  "events": {
-                    "errors": { "enabled": true },
-                    "lifecycle": { "enabled": true },
-                    "breadcrumbs": { "enabled": true }
-                  },
-                  "performance": {
-                    "enabled": true
-                  },
-                  "usage": {
-                    "enabled": true
-                  },
-                  "stats": {
-                    "enabled": true
-                  },
-                  "reports": {
-                    "enabled": true
-                  },
-                  "defaults": {
-                    "destinationMode": "custom"
-                  },
-                  "customEndpoint": {
-                    "url": "https://example.invalid/telemetry",
-                    "eventUrl": "https://example.invalid/telemetry/event"
-                  }
-                }
-                """,
-                null
-        );
-    }
-
-    private static RuntimeException testThrowable() {
-        RuntimeException throwable = new RuntimeException("embedded setup failed");
-        throwable.setStackTrace(new StackTraceElement[]{
-                new StackTraceElement("com.example.embedded.EmbeddedMod", "setup", "EmbeddedMod.java", 12)
-        });
-        return throwable;
-    }
-
-    private static final class SequencedClient implements CrashReportClient {
-        private final Queue<UploadResult> responses = new ArrayDeque<>();
-        private final java.util.ArrayList<String> payloads = new java.util.ArrayList<>();
-        private int calls;
-
-        private SequencedClient(UploadResult... uploadResults) {
-            for (UploadResult uploadResult : uploadResults) {
-                responses.add(uploadResult);
-            }
-        }
-
-        @Override
-        public UploadResult upload(DeliveryTarget target, String payloadJson) {
-            calls++;
-            payloads.add(payloadJson);
-            UploadResult next = responses.poll();
-            return next == null ? UploadResult.success(200) : next;
-        }
-    }
-
-    private static final class QueuedScheduledExecutor extends AbstractExecutorService implements ScheduledExecutorService {
-        private final Queue<Runnable> tasks = new ArrayDeque<>();
-        private long lastScheduledDelaySeconds = -1;
-        private boolean shutdown;
-
-        @Override
-        public void shutdown() {
-            shutdown = true;
-        }
-
-        @Override
-        public List<Runnable> shutdownNow() {
-            shutdown = true;
-            List<Runnable> pending = List.copyOf(tasks);
-            tasks.clear();
-            return pending;
-        }
-
-        @Override
-        public boolean isShutdown() {
-            return shutdown;
-        }
-
-        @Override
-        public boolean isTerminated() {
-            return shutdown && tasks.isEmpty();
-        }
-
-        @Override
-        public boolean awaitTermination(long timeout, TimeUnit unit) {
-            return isTerminated();
-        }
-
-        @Override
-        public void execute(Runnable command) {
-            tasks.add(command);
-        }
-
-        int queuedTasks() {
-            return tasks.size();
-        }
-
-        long lastScheduledDelaySeconds() {
-            return lastScheduledDelaySeconds;
-        }
-
-        void runNext() {
-            Runnable task = tasks.poll();
-            if (task != null) {
-                task.run();
-            }
-        }
-
-        @Override
-        public ScheduledFuture<?> schedule(Runnable command, long delay, TimeUnit unit) {
-            lastScheduledDelaySeconds = TimeUnit.SECONDS.convert(delay, unit);
-            tasks.add(command);
-            return new NoopScheduledFuture<>();
-        }
-
-        @Override
-        public <V> ScheduledFuture<V> schedule(Callable<V> callable, long delay, TimeUnit unit) {
-            throw new UnsupportedOperationException("schedule");
-        }
-
-        @Override
-        public ScheduledFuture<?> scheduleAtFixedRate(Runnable command,
-                                                      long initialDelay,
-                                                      long period,
-                                                      TimeUnit unit) {
-            throw new UnsupportedOperationException("scheduleAtFixedRate");
-        }
-
-        @Override
-        public ScheduledFuture<?> scheduleWithFixedDelay(Runnable command,
-                                                         long initialDelay,
-                                                         long delay,
-                                                         TimeUnit unit) {
-            return new NoopScheduledFuture<>();
-        }
-
-    }
-
-    private static final class NoopScheduledFuture<V> implements ScheduledFuture<V> {
-        @Override
-        public long getDelay(TimeUnit unit) {
-            return 0;
-        }
-
-        @Override
-        public int compareTo(java.util.concurrent.Delayed other) {
-            return 0;
-        }
-
-        @Override
-        public boolean cancel(boolean mayInterruptIfRunning) {
-            return true;
-        }
-
-        @Override
-        public boolean isCancelled() {
-            return false;
-        }
-
-        @Override
-        public boolean isDone() {
-            return false;
-        }
-
-        @Override
-        public V get() {
-            return null;
-        }
-
-        @Override
-        public V get(long timeout, TimeUnit unit) {
-            return null;
-        }
     }
 
     private static TelemetryDiagnosticBundle diagnosticBundle() {
