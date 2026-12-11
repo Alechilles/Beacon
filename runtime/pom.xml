@@ -83,6 +83,8 @@
                 <version>3.13.0</version>
                 <configuration>
                     <release>25</release>
+                    <!-- Host mods shade this jar: keep line numbers, drop local variable tables. -->
+                    <debuglevel>lines,source</debuglevel>
                 </configuration>
             </plugin>
             <plugin>

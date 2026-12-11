@@ -35,6 +35,12 @@ configurations.named('testImplementation') {
     extendsFrom(configurations.compileOnly)
 }
 
+// Host mods shade this jar, so keep it small: line numbers stay for stack traces,
+// local variable tables are dropped.
+tasks.named('compileJava') {
+    options.debugOptions.debugLevel = 'source,lines'
+}
+
 tasks.named('processResources') {
     inputs.property('runtimeVersion', runtimeVersion)
     filesMatching('META-INF/maven/com.alechilles/beacon-runtime/pom.properties') {
