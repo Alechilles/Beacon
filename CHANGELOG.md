@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.1.1 - Smaller Runtime - 2026-12-12
 
 - Reduced the embeddable runtime from 707 KB to 599 KB, so mods that bundle Beacon ship a smaller download. Classes now carry line numbers only, the logo texture is 448x156 instead of 800x278, and code that no shipped path used is gone. Telemetry behavior, the descriptor format and the public API are unchanged.
 
