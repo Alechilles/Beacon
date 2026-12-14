@@ -1,6 +1,6 @@
 # Beacon Privacy Policy
 
-Effective date: November 30, 2026
+Effective date: December 14, 2026
 
 This policy explains how Beacon, the Beacon hosted telemetry platform, and
 ModStats.io collect and use information. It covers:
@@ -591,6 +591,13 @@ Retention depends on the data type and operational need.
 - Compact stats heartbeat receipts are retained for 24 hours by default after
   the normal retry and idempotency window, unless a retained heartbeat still
   references the receipt.
+- Per-minute intake pressure counts, which record accepted, degraded, and
+  rejected ingest outcomes by project, ingest lane, endpoint, and server ID for
+  abuse prevention and capacity monitoring, are retained for 14 days by default.
+- Environment snapshots, the runtime and loaded-mod details stored with crash
+  reports and diagnostics, are retained while a retained event, occurrence,
+  crash report, or heartbeat references them. They are deleted once nothing
+  retained references them and they were last used more than 7 days ago.
 - Completed ingest jobs are retained for 2 days by default. Dead-letter ingest
   jobs, which are failed queue records the worker has stopped retrying, are
   retained for 30 days by default.
