@@ -33,7 +33,9 @@ final class TelemetryRuntimeCommandRegistrar {
             registered.set(true);
             return;
         }
-        if (plugin.getCommandRegistry() == null) {
+        // The command registry rejects registrations while the plugin is not set up or already shut down.
+        // Leave registered false so the next player-ready event retries once the plugin is enabled.
+        if (plugin.isDisabled() || plugin.getCommandRegistry() == null) {
             return;
         }
         if (!registered.compareAndSet(false, true)) {
