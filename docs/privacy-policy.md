@@ -625,11 +625,13 @@ Retention depends on the data type and operational need.
   public server listing history are retained while the project or server profile
   exists. Per-server stats bucket snapshots are retained for a
   recent active/evidence window of 30 days by default, and per-server loaded-mod
-  bucket observations are eligible for use for 24 hours by default. Core server
-  snapshots are deleted after matching aggregate rollups exist. Expired per-server
-  mod observations are excluded from reads and become eligible for bounded
-  deletion independently of the longer core window, even if a mod-summary refresh
-  was not completed. Already-published aggregate history remains available.
+  bucket observations are shown in per-server views for 24 hours by default and
+  kept until about 2 hours after the end of the following UTC day (at most 50
+  hours) so that the previous day's loaded-mod totals can be rebuilt.
+  Core server snapshots are deleted after matching aggregate rollups exist.
+  Per-server mod observations past that point become eligible for bounded
+  deletion independently of the longer core window. Already-published aggregate
+  history remains available.
   Shared mod-list content remains only while another retained observation needs
   it; unreferenced copies become eligible for bounded cleanup. This does not keep
   expired server-to-mod-list history. Physical project erasure removes its
@@ -638,14 +640,11 @@ Retention depends on the data type and operational need.
   Delayed queued heartbeats still contribute server/player statistics, but do
   not recreate per-server loaded-mod snapshots or recompute loaded-mod
   breakdowns for buckets outside the configured loaded-mod snapshot window.
-  Loaded-mod summaries are refreshed asynchronously from recent snapshots.
-  Pending refresh records contain a project identifier, time bucket, and
-  processing status, not a copy of the heartbeat payload. Completed refresh
-  records are removed on publication; failed or expired records become eligible
-  for deletion after 7 days of operational recovery retention.
-  Loaded-mod breakdowns retain 30-minute detail for 7 days by default, daily
-  aggregates for 90 days by default, and weekly aggregates for 730 days by
-  default. Weekly loaded-mod aggregates keep the 100 most common loaded mods
+  Loaded-mod summaries are rebuilt periodically from recent snapshots as daily
+  totals per project and mod, without mod versions.
+  Loaded-mod breakdowns retain daily aggregates for 90 days by default and
+  weekly aggregates for 730 days by default. Weekly loaded-mod aggregates keep
+  the 100 most common loaded mods
   for a project/week plus a combined "Other loaded mods" total rather than an
   unbounded long-term list of individual mods.
 - Billing customer and subscription metadata may be retained for 2555 days or as
