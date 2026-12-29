@@ -626,9 +626,10 @@ Retention depends on the data type and operational need.
   exists. Per-server stats bucket snapshots are retained for a
   recent active/evidence window of 30 days by default, and per-server loaded-mod
   bucket observations are shown in per-server views for 24 hours by default and
-  kept for 48 hours so that the previous day's loaded-mod totals can be rebuilt.
+  kept until the end of the following UTC day (at most 48 hours) so that the
+  previous day's loaded-mod totals can be rebuilt.
   Core server snapshots are deleted after matching aggregate rollups exist.
-  Per-server mod observations older than 48 hours become eligible for bounded
+  Per-server mod observations past that point become eligible for bounded
   deletion independently of the longer core window. Already-published aggregate
   history remains available.
   Shared mod-list content remains only while another retained observation needs
