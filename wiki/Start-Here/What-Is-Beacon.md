@@ -49,7 +49,6 @@ The web portal is the normal destination for Beacon data. It gives project owner
 - Catch regressions after a release and confirm whether a fix reduced new reports.
 - Give players and server owners a structured way to report problems without asking them to copy logs by hand.
 - Publish adoption and compatibility stats without exposing private server or player data.
-- Show real public servers using the project when server owners choose to publish verified listings.
 - Keep operations in one place: issue triage, raw event exploration, stats, reports, alerts, GitHub sync, consent, and project access.
 
 ## Why Players Benefit
@@ -57,7 +56,6 @@ The web portal is the normal destination for Beacon data. It gives project owner
 - Mod authors can spot recurring failures, compatibility patterns, and version-specific problems faster.
 - Support conversations can start from structured reports instead of incomplete screenshots or copied logs.
 - Server communities can choose telemetry categories through consent and overrides.
-- Players can discover verified public servers through ModStats listings when server owners opt in.
 - Public stats can show project adoption without exposing raw server IDs, player identifiers, chat, coordinates, secrets, or full config files.
 
 ## Integration Modes
