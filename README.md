@@ -3,14 +3,14 @@
 [![Beacon ModStats](https://www.modstats.io/api/v1/stats/projects/beacon/embed/card.svg?layout=live)](https://www.modstats.io/stats/beacon)
 
 Beacon is the all-in-one telemetry solution for Hytale mods: a runtime that
-runs in-game, a [web portal](https://beacon.modstats.io/portal) for mod authors, a [public mod stats](https://www.modstats.io/stats) list, and a [server browser](https://www.modstats.io/servers) that helps players find verified servers by mod.
+runs in-game, a [web portal](https://beacon.modstats.io/portal) for mod authors, and a [public mod stats](https://www.modstats.io/stats) list.
 
 It started as crash reporting, but it now covers the broader support loop around
 a mod: attributed crashes, structured errors, automatic diagnostic bundles,
 lifecycle and performance events, anonymous usage stats, manual player issue
 reports, project access, ingest keys, and portal-based triage.
 
-[Open Beacon Portal](https://beacon.modstats.io/portal) | [Runtime Downloads](https://beacon.modstats.io/downloads) | [View Public Stats](https://www.modstats.io/stats/beacon) | [Browse Servers](https://www.modstats.io/servers) | [Join Discord](https://discord.gg/E8n8RgTTdq)
+[Open Beacon Portal](https://beacon.modstats.io/portal) | [Runtime Downloads](https://beacon.modstats.io/downloads) | [View Public Stats](https://www.modstats.io/stats/beacon) | [Join Discord](https://discord.gg/E8n8RgTTdq)
 
 See the [documentation](https://wiki.hytalemodding.dev/mod/beacon/home) for
 setup, integration, and upgrade instructions.
@@ -22,7 +22,7 @@ Beacon works best as a pair:
 - the runtime discovers telemetry-enabled mods, applies consent and server-owner
   overrides, queues reports locally, and uploads sanitized envelopes
 - the web portal owns projects, keys, memberships, issues, manual reports,
-  stats, server profiles, public visibility, and operator workflows
+  stats, public visibility, and operator workflows
 
 <img src="docs/images/telemetry-combined-solution.png" alt="Diagram showing a Hytale mod sending telemetry through the Beacon runtime, consent controls, local queues, the portal ingest endpoint, the Beacon portal, ModStats.io, and mod author triage." width="849" />
 
@@ -42,9 +42,6 @@ backend, the same runtime can target custom endpoints instead.
   consent category and is independent from Error events.
 - Public usage stats: aggregate active servers, active players, environment
   breakdowns, versions, loaded mods, and public embed cards through ModStats.io.
-- Server browser: server owners can publish verified public server listings,
-  control public player counts, public mod lists, and join information, and show
-  servers running a public mod.
 - Manual player reports: in-game issue and suggestion forms with local receipts,
   optional log attachments, server-owner review controls, and portal follow-up.
 - Runtime coordination: standalone and embedded copies participate in version
@@ -184,24 +181,6 @@ notified. For a legacy reviewed record without a supported-category snapshot,
 newly supported Diagnostics also remains disabled until the operator saves new
 consent choices; older category approvals remain honored.
 
-## Quick Setup For Server Owners
-
-You do not need to create a mod project to list your server in the ModStats
-server browser.
-
-1. Install Beacon on the Hytale server.
-2. Start the server at least once.
-3. Open the portal and create a server profile.
-4. Run the verification command shown by the portal:
-
-```text
-/beacon server verify <claim-token>
-```
-
-The portal uses that claim heartbeat to bind the public server profile to the
-server. Server owners control whether the listing, player counts, mod list, and
-join information are public.
-
 ## Runtime Options
 
 ### Standalone Dependency
@@ -297,8 +276,7 @@ mods/Alechilles_Beacon/Settings/projects/<project-id>.json
 
 ## Web Portal
 
-The web portal is the management surface for Beacon projects
-and verified server listings.
+The web portal is the management surface for Beacon projects.
 
 - Sign in with Discord or GitHub.
 - Manage project memberships and publishable project keys.
@@ -306,7 +284,6 @@ and verified server listings.
 - Inspect manual player reports and link or promote them into issue workflows.
 - View public and portal-only stats dashboards.
 - Configure public stats visibility and ModStats.io slugs.
-- Create verified server profiles and manage public server listing settings.
 - Configure Discord routing and GitHub issue sync when your team wants them.
 
 Portal URL:
@@ -319,12 +296,6 @@ Public stats:
 
 ```text
 https://www.modstats.io/stats/beacon
-```
-
-Server browser:
-
-```text
-https://www.modstats.io/servers
 ```
 
 ## Runtime API
@@ -415,7 +386,6 @@ For the full runtime, web portal, and ModStats.io policy, see
 - [Beacon 2.0 migration guide](https://wiki.hytalemodding.dev/mod/beacon/migrate-to-beacon-2-0)
 - [Project key operations](https://wiki.hytalemodding.dev/mod/beacon/project-key-operations)
 - [Ingest contract](https://wiki.hytalemodding.dev/mod/beacon/ingest-contract)
-- [Server browser guide](https://wiki.hytalemodding.dev/mod/beacon/server-browser)
 - [Example consumer mod](https://github.com/Alechilles/Beacon/tree/main/examples/ExampleConsumerMod)
 - [Embedded consumer mod](https://github.com/Alechilles/Beacon/tree/main/examples/EmbeddedConsumerMod)
 

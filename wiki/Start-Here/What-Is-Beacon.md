@@ -20,7 +20,6 @@ Beacon can support several different telemetry routes:
 - crash reports, setup failures, start failures, and manual test reports
 - explicit non-fatal error events recorded by plugin code
 - anonymous public usage stats for server, player, version, and environment trends ([ModStats.io](https://modstats.io))
-- verified public server listings for the ModStats server browser when server owners opt in
 - lifecycle events for setup, start, shutdown, migrations, reloads, and other plugin phases
 - performance telemetry for bounded timing or numeric measurements
 - feature usage events for low-volume product and support signals
@@ -37,7 +36,6 @@ The web portal is the normal destination for Beacon data. It gives project owner
 - issue and occurrence views for crashes and issue-worthy events
 - Explore views for raw events, grouped signals, versions, and context
 - private and public stats dashboards, including ModStats-style pages
-- verified server profiles, server browser listings, and "servers running this mod" evidence
 - manual player report review
 - Discord alert routing
 - GitHub issue sync

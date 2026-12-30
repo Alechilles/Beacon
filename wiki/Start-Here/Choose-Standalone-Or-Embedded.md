@@ -42,7 +42,7 @@ Both routes still use:
 - `Server/Beacon/project.json`
 - the same consent UI and local overrides
 - the same portal ingest endpoints
-- the same portal issue, event, stats, report, Discord, GitHub, ModStats, and server listing workflows
+- the same portal issue, event, stats, report, Discord, GitHub, and ModStats workflows
 
 The descriptor does not choose standalone or embedded mode. New descriptors should omit `runtimeMode`. The mode is chosen by how you package and start telemetry:
 
