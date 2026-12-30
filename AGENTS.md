@@ -7,7 +7,7 @@ This is the default operating contract for human and AI contributors working in 
 - The canonical privacy policy lives at `docs/privacy-policy.md`.
 - Any change that affects what Alec's Telemetry collects, generates, stores locally, uploads, exposes publicly, shares with integrations, or retains must update the privacy policy in the same change.
 - This includes runtime or descriptor changes for consent categories, crash/error/event payloads, stats heartbeats, manual reports, attachments, local queues, server identity, report receipts, custom endpoints, redaction, retention, player/server identifiers, public stats, or ModStats server verification.
-- If a platform change in `AlecsTelemetryPlatform` affects the hosted service, portal accounts, OAuth, billing, GitHub/Discord integrations, web analytics, ingest validation, stats storage, public stats APIs, retention, or public server listings, update this repo's `docs/privacy-policy.md` as part of that work.
+- If a platform change in `AlecsTelemetryPlatform` affects the hosted service, portal accounts, OAuth, billing, GitHub/Discord integrations, web analytics, ingest validation, stats storage, public stats APIs, retention, or stored server profiles, update this repo's `docs/privacy-policy.md` as part of that work.
 - If the implementation changes but the policy does not need a wording change, call that out explicitly in the final summary or PR notes.
 
 ## Documentation Expectations

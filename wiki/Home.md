@@ -7,7 +7,7 @@ draft: false
 
 # Beacon Wiki
 
-Beacon helps Hytale plugin and asset pack authors connect their projects to the Beacon web portal. Use it for crash and error triage, anonymous public usage stats, manual player reports, verified server listings, and explicit runtime events without building your own reporting stack.
+Beacon helps Hytale plugin and asset pack authors connect their projects to the Beacon web portal. Use it for crash and error triage, anonymous public usage stats, manual player reports, and explicit runtime events without building your own reporting stack.
 
 Start with the portal-first setup route. It walks from a blank project through portal project creation, project-key setup, descriptor packaging, local verification, and portal confirmation.
 
@@ -47,7 +47,6 @@ Start with the portal-first setup route. It walks from a blank project through p
 - [Discord Routing](/mod/beacon/discord-routing)
 - [GitHub Issue Sync](/mod/beacon/github-issue-sync)
 - [Public Stats And ModStats](/mod/beacon/public-stats-and-modstats)
-- [Server Browser](/mod/beacon/server-browser)
 - [Ingest Contract](/mod/beacon/ingest-contract)
 - [Reference Ingest Service](/mod/beacon/reference-ingest-service)
 

@@ -9,7 +9,7 @@ draft: false
 
 Parent: [Beacon Wiki](/mod/beacon/home)
 
-These pages cover portal project management, project keys, public stats, verified server listings, Discord routing, GitHub issue sync, ingest contracts, and the local reference ingest service.
+These pages cover portal project management, project keys, public stats, Discord routing, GitHub issue sync, ingest contracts, and the local reference ingest service.
 
 ## Child Pages
 
@@ -18,6 +18,5 @@ These pages cover portal project management, project keys, public stats, verifie
 - [Discord Routing](/mod/beacon/discord-routing)
 - [GitHub Issue Sync](/mod/beacon/github-issue-sync)
 - [Public Stats And ModStats](/mod/beacon/public-stats-and-modstats)
-- [Server Browser](/mod/beacon/server-browser)
 - [Ingest Contract](/mod/beacon/ingest-contract)
 - [Reference Ingest Service](/mod/beacon/reference-ingest-service)

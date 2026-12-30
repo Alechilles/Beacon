@@ -91,7 +91,8 @@ reviewed/notice state is kept in the runtime consent state file.
 `server verify <key>` saves the ModStats server claim token to the canonical
 `Settings/server-identity.json`, emits a stats heartbeat containing that token,
 and flushes it immediately. Running `server verify` without a key still verifies
-with the already configured `serverClaimToken`.
+with the already configured `serverClaimToken`. The Beacon hosted platform records
+the heartbeat as normal stats. It does not issue or verify claim tokens.
 
 ## Manual Player Reports
 

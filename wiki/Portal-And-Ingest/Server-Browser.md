@@ -1,8 +1,8 @@
 ---
 title: "Server Browser"
 order: 7
-published: true
-draft: false
+published: false
+draft: true
 ---
 
 # Server Browser

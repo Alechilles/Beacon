@@ -10,7 +10,7 @@ ModStats.io collect and use information. It covers:
   related development hosts
 - the hosted portal used by mod authors and project members, including its
   optional Model Context Protocol (MCP) agent access feature
-- public ModStats.io stats and server listing pages
+- public ModStats.io stats pages
 
 This policy is written for players, server owners, and mod authors. It is not a
 substitute for legal advice. If you operate a public server, ship a mod that uses
@@ -153,7 +153,8 @@ uploads.
 - project descriptors discovered from installed mods
 - passive descriptor capability snapshots and consent-review state
 - server-owner consent choices and runtime overrides
-- server identity and verification values used for ModStats server claiming
+- server identity values and, on servers where an operator ran the server
+  verification command, the saved server claim token
 - queued telemetry waiting to upload
 - queued automatic diagnostic bundles waiting to upload
 - local project-election state and bounded candidate diagnostics, including the
@@ -308,14 +309,16 @@ control the received data, security, and retention.
 
 The hosted service may use raw server IDs, session IDs, loaded mod evidence, and
 private heartbeat payloads internally to compute aggregates, prevent duplicates,
-verify server claims, and maintain the public stats data. Public stats responses
-must expose only aggregate counts and breakdowns.
+and maintain the public stats data. Public stats responses must expose only
+aggregate counts and breakdowns. A heartbeat from a server with a saved claim
+token includes that token. The hosted service does not use it to verify a server
+or link it to a server profile; it remains in the private heartbeat payload.
 
 The hosted service can store an unchanged loaded-mod list once and link recent
 server observations to that internal copy. Reuse is scoped to the authenticated
 source project; each attributed project's observations keep their own access and
 retention rules. Internal inventory identifiers do not grant access to another
-project's telemetry or replace server-claim verification.
+project's telemetry.
 
 For passive projects and embedded contributions, a heartbeat is eligible only
 for the current per-project winner after project/Stats consent, descriptor
@@ -455,10 +458,14 @@ GitHub connections first authorize the current portal session with GitHub and
 require the configuring user's access to the installation and repository.
 Reconnecting checks the saved repository for an existing installation and restores
 the connection while preserving its repository and integration settings. Discord connections require permission to manage the selected
-guild and a channel and optional role belonging to that guild. Public server
-profiles read player counts and observed mods only from snapshots accepted with
-that profile's claim token and authenticated project. A matching server ID alone,
-even within the same project, does not grant access to another producer's telemetry.
+guild and a channel and optional role belonging to that guild.
+
+Beacon does not publish server listings or offer server profile management in the
+portal. Server profiles that owners already created are stored with their owner
+account, descriptions, links, join information, visibility choices, claim and
+verification records, and mod entries. They are not shown on public pages or
+returned by public APIs. Site administrators can still view, moderate, and delete
+them.
 
 For Hytale sign-in, we store the stable per-application Hytale subject
 identifier returned to Beacon and, when you grant the profile scope,
@@ -519,7 +526,7 @@ Data is used to:
   diagnostic-bundle, and manual-report workflows requested by server owners and
   mod authors
 - show project dashboards and issue triage views to authorized project members
-- compute public aggregate mod stats and server listing data
+- compute public aggregate mod stats
 - route notifications to configured Discord channels
 - create or update GitHub issues when enabled by project members
 - operate billing and project guardrails
@@ -534,7 +541,7 @@ payloads are not used for targeted advertising.
 
 Access depends on the surface:
 
-- Public ModStats.io pages show aggregate stats, public project/server profile
+- Public ModStats.io pages show aggregate stats, public project profile
   information, optional public author profile information, sanitized public
   profile theme fields, project author/contributor links and display titles,
   and optional Supporter, Pro, or Partner plan badges when public badges are
@@ -556,10 +563,10 @@ Access depends on the surface:
 - Apex Web Solutions LLC and trusted service operators may access data to
   operate, secure, debug, and support the platform.
 - Site administrators may access and update portal account records,
-  billing/account status, project ownership and guardrails, server profile
-  moderation state, and related audit records when needed to provide support,
-  enforce service limits, prevent abuse, investigate reliability issues, or
-  protect the hosted service. Administrative changes are logged with the acting
+  billing/account status, project ownership and guardrails, stored server
+  profiles and their moderation state, and related audit records when needed to
+  provide support, enforce service limits, prevent abuse, investigate
+  reliability issues, or protect the hosted service. Administrative changes are logged with the acting
   portal account where available.
 - Hosting, analytics, OAuth, payment, and infrastructure providers may process
   data as needed to provide their services.
@@ -622,8 +629,8 @@ Retention depends on the data type and operational need.
 - Portal audit logs and security records are retained for 1095 days by default.
 - Aggregate public stats headline rollups, one project-level server/player
   record high-water row, issue workflow/activity, project configuration, and
-  public server listing history are retained while the project or server profile
-  exists. Per-server stats bucket snapshots are retained for a
+  stored server profiles are retained while the project or server profile exists.
+  Per-server stats bucket snapshots are retained for a
   recent active/evidence window of 30 days by default, and per-server loaded-mod
   bucket observations are shown in per-server views for 24 hours by default and
   kept until about 2 hours after the end of the following UTC day (at most 50
@@ -654,13 +661,15 @@ Retention depends on the data type and operational need.
   then deleted or anonymized on verified deletion request unless legal, billing,
   or security reasons require retention.
 
-Project owners may delete a telemetry project or server profile from the portal.
-This removes the project or server profile from normal portal and public
-surfaces, disables the relevant hosted ingest or public listing behavior, and
-hides related public stats/profile exposure. This portal action is a
+Project owners may delete a telemetry project from the portal. This removes the
+project from normal portal and public surfaces, disables the relevant hosted
+ingest, and hides related public stats exposure. This portal action is a
 soft-delete/archive for operational recovery; underlying telemetry, billing,
 audit, security, backup, or legal records may remain under the retention rules
 above unless a separate verified privacy deletion request is processed.
+
+Server profile owners can request a copy or deletion of a stored server profile
+through a privacy request.
 
 Backups and logs may retain copies for a limited period after deletion from the
 primary database.
