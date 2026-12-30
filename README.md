@@ -61,8 +61,6 @@ For server owners, it keeps telemetry visible and controllable. Crash capture,
 usage events, performance telemetry, stats, breadcrumbs, reports, and automatic
 diagnostics are separate categories with runtime-level controls. Diagnostics is
 off by default unless a descriptor explicitly sets `defaultEnabled: true`.
-Server owners can also list a public server after installing Beacon,
-without creating a mod project.
 
 For players and communities, it shortens the path from "something broke" to a
 real fix, while public stats can show whether a mod is actively used without
@@ -346,7 +344,6 @@ runtime overrides, sampling, or descriptor allowlists.
 /beacon report [project-id] [issue|suggestion]
 /beacon reports pending
 /beacon reports submitted
-/beacon server verify <claim-token>
 /beacon flush [project-id]
 /beacon test <project-id> [detail]
 ```
